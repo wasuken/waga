@@ -1,0 +1,96 @@
+<!-- arch:project-structure | Project layout | Map the main directories to their responsibilities. -->
+## プロジェクト構成
+
+- `cmd/waga/` はCLIの起点。
+- `internal/pipeline/` は単発の巡回実行、順位付け、処理件数の記録を担当する。
+- `internal/config/` はSQLite設定の既定値、読み込み、保存を担当する。
+- `internal/store/` はSQLiteの初期化とスキーマバージョン管理を担当する。
+- `internal/fetch/` はRSS・Atomの取得、接続先の検査、取得テストを担当する。
+- `internal/urlnorm/` は公開記事URLを比較用に正規化する。
+- `internal/ai/` はコンテキスト付きのAI呼び出しインターフェースを定義する。
+- `internal/tagger/` は記事のタグ候補をAIに問い合わせ、応答を検証する。
+- `internal/dedup/` は共有タグで候補を絞り、AIで比較して記事の所属クラスタを決める。
+- `internal/article/` は共有HTTP取得を使って公開記事の本文を抽出する。
+- `internal/summarize/` はAIによる日本語要約と図の検証を担当する。
+- `internal/mermaidcheck/` は許可した形式のフローチャートを検証する。
+- `internal/tagname/` はタグ名と別名の比較規則を定義する。
+- `internal/logx/` は型付きログをキューに受け付け、JST日付別のJSONLに追記する。
+
+<!-- arch:high-level-diagram | System map | Show the system overview and connections between major components. -->
+## システム構成
+
+```mermaid
+flowchart LR
+    CLI["waga migrate"] --> Store["番号付きSQLの適用"]
+    Store --> DB[("waga.db")]
+    Store --> Backup[("waga.db.bak")]
+    Config["設定の読み込みと一括保存"] --> DB
+    RunCLI["waga run"] --> Pipeline["排他ロック付きの巡回"]
+    Pipeline --> Fetch
+    Pipeline --> Normalize["URLの正規化と既出確認"]
+    Pipeline --> Tagger
+    Pipeline --> Dedup
+    Pipeline --> Article["代表記事の本文取得"]
+    Article --> Fetch
+    Article --> Summarize["日本語要約"]
+    Summarize --> AI
+    Summarize --> Check["Mermaidの検証"]
+    Summarize --> DB
+    Pipeline --> DB
+    Pipeline --> Queue
+    CLIProbe["waga fetchtest"] --> Fetch
+    Config --> Fetch["非同期のRSS・Atom取得"]
+    Fetch --> Feeds["公開フィード"]
+    Fetch --> DB
+    Fetch --> Queue
+    Tagger["タグ付け"] --> AI["AIクライアントのインターフェース"]
+    Dedup["重複判定"] --> AI
+    Dedup --> ArticleStore["代表候補の検索と記事・クラスタの保存"]
+    ArticleStore --> DB
+    Tagger --> TagName["タグ名の比較規則"]
+    TagStore["タグ一覧と別名の保存・参照"] --> TagName
+    TagStore --> DB
+    CLI --> Queue["ログのバッファ付きチャネル"]
+    Queue --> Writer["ログ書き込みgoroutine"]
+    Writer --> Files["種別ごとの日次JSONL"]
+```
+
+<!-- arch:core-components | Components | Describe each central module and the responsibility it owns. -->
+## コンポーネント
+
+- `waga migrate` はWALモードのSQLiteを開き、未適用SQLをトランザクションで実行する。適用前の状態はWALを含めて `.bak` に複製する。
+- 設定のキーと既定値は `internal/config/` にまとめ、一括保存はバックグラウンドで1トランザクションとして行う。
+- 取得ワーカーは設定に従ってHTTPリクエストの全体並列数とホストごとの間隔を制御する。入力URL、リダイレクト先、DNSで解決した接続先を検査する。
+- 登録済みソースの取得結果は `source_status` に記録する。保存前の取得テストは判定と先頭3件のタイトルを返す。取得ごとのログは `logx` に渡す。
+- `urlnorm.Normalize` はURLをローカルで正規化する。`store.MarkSeen` は正規化済みURLを1文で登録し、初回だけ新規と判定する。
+- タグ付けはタイトルと冒頭をデータとしてプロンプトに含め、候補の実在、別名、重複、件数を検証する。既存タグと別名は `internal/store/` から参照する。
+- 重複判定は共有タグ数と取得時刻で候補クラスタを並べ、代表の保存済み要約と新着の冒頭を比較する。記事・タグの関連・クラスタは一括で保存する。
+- 巡回は取得候補を全ソースで順位付けし、上位K件を順に処理する。既出URLは記事と同じトランザクションで記録する。実行件数は `runs` とrunログに記録する。
+- 代表記事は保存後に本文を取得して要約する。本文は抽出とAI呼び出しに使い、DBには要約と検証済みの図を保存する。巡回の冒頭で要約保留中の代表記事を再処理する。
+- ロガーは `app`、`fetch`、`ai`、`run` を種別ごとに書く。キューが満杯なら破棄数を記録し、終了時は受け付け済みの行を書き切る。
+
+<!-- arch:data-stores | Data stores | Name persistent stores and their tables or collections without detailed schemas. -->
+## データストア
+
+- SQLite（`waga.db`）のテーブルは `settings`、`sources`、`source_status`、`fetch_daily`、`runs`、`jobs`、`seen_urls`、`tags`、`tag_aliases`、`articles`、`article_tags`、`clusters`、`schema_migrations`。
+
+<!-- arch:external-integrations | External services | Identify outside services and the reason each connection exists. -->
+## 外部連携
+
+- 公開RSS・Atomフィードと公開記事ページをHTTPまたはHTTPSで取得する。
+
+<!-- arch:deployment-infrastructure | Build and deploy | Outline where the system runs and how changes reach it. -->
+<!-- arch:decisions | Key decisions | Summarize each decision and its reason in one line. -->
+<!-- arch:security-considerations | Security | Summarize access boundaries and protections for sensitive information. -->
+<!-- arch:dev-testing-environment | Development and testing | Name essential development tools and checks and link to setup instructions. -->
+## 開発とテスト
+
+- `make test` でGoのテストを実行する。`make build` でLinux amd64向けのバイナリを生成する。
+
+<!-- arch:future-considerations | Roadmap and known debt | Record likely architectural changes and unresolved design constraints. -->
+<!-- arch:project-identification | About this project | Identify this project, its repository and maintainers, and its last reviewed date (YYYY-MM-DD). -->
+## プロジェクト情報
+
+wagaは、公開技術記事の要約と検索を目的とするGoアプリケーション。最終確認日 2026-11-28。
+
+<!-- arch:glossary | Glossary | Define local terminology that a new contributor needs to understand. -->

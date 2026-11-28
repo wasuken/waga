@@ -1,0 +1,15 @@
+[Unit]
+Description=Free Claude Code server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fcc
+EnvironmentFile=/etc/waga/.env
+# インストール後のパスは未確認。fcc のログインシェルの PATH を使う。
+ExecStart=/bin/bash -lc 'exec fcc-server'
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

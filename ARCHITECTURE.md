@@ -15,6 +15,8 @@
 - `internal/mermaidcheck/` は許可した形式のフローチャートを検証する。
 - `internal/tagname/` はタグ名と別名の比較規則を定義する。
 - `internal/logx/` は型付きログをキューに受け付け、JST日付別のJSONLに追記する。
+- `scripts/` はリリース生成、`tests/` はインストーラーの検証を担当する。
+- `systemd/` は定期巡回とFCCのユニット、`config/` は設定の雛形を格納する。
 
 <!-- arch:high-level-diagram | System map | Show the system overview and connections between major components. -->
 ## システム構成
@@ -80,6 +82,19 @@ flowchart LR
 - 公開RSS・Atomフィードと公開記事ページをHTTPまたはHTTPSで取得する。
 
 <!-- arch:deployment-infrastructure | Build and deploy | Outline where the system runs and how changes reach it. -->
+## ビルドと配置
+
+```mermaid
+flowchart LR
+    Build["Archboxでmake release"] --> Package["静的バイナリと検証用チェックサム"]
+    Package --> Installer["LXCでinstall.sh"]
+    Installer --> Release["/opt/waga/releases と current"]
+    Installer --> Units["巡回タイマーとFCCのsystemdユニット"]
+    Installer --> Database["/var/lib/wagaのDBと更新前バックアップ"]
+```
+
+配置とFCCの手動セットアップは [README.md](README.md) に記載する。
+
 <!-- arch:decisions | Key decisions | Summarize each decision and its reason in one line. -->
 <!-- arch:security-considerations | Security | Summarize access boundaries and protections for sensitive information. -->
 <!-- arch:dev-testing-environment | Development and testing | Name essential development tools and checks and link to setup instructions. -->

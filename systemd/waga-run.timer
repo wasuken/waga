@@ -1,0 +1,10 @@
+[Unit]
+Description=waga の日次タイマー
+
+[Timer]
+# 未決。暫定で毎日 03:00 JST。
+OnCalendar=*-*-* 03:00:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

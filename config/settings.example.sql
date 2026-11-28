@@ -1,0 +1,4 @@
+-- waga migrate 実行後の設定例。値は SQLite の settings テーブルに JSON で保持する。
+-- ロックパスを指定しない場合はDBファイルの隣に作られる。
+-- INSERT INTO settings (key, value) VALUES ('run_lock_path', '"/var/lib/waga/waga.lock"')
+-- ON CONFLICT(key) DO UPDATE SET value=excluded.value;

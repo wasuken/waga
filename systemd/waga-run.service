@@ -1,0 +1,15 @@
+[Unit]
+Description=waga の定期巡回
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=waga
+EnvironmentFile=/etc/waga/.env
+ExecStart=/opt/waga/current/bin/waga run
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/waga

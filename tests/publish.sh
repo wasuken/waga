@@ -13,7 +13,7 @@ cat >"$work/tools/git" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $1 == ls-remote ]]; then
-    [[ $* == 'ls-remote --refs origin refs/heads/main refs/tags/v0.0.3' ]]
+    [[ $* == "ls-remote --refs origin refs/heads/main refs/tags/${WAGA_EXPECTED_VERSION:-v0.0.3}" ]]
     printf '%s\trefs/heads/main\n' "$WAGA_REMOTE_HEAD"
     if [[ ${WAGA_REMOTE_TAG:-0} == 1 ]]; then
         printf '%s\trefs/tags/v0.0.3\n' "$WAGA_REMOTE_HEAD"
@@ -72,4 +72,24 @@ make publish VERSION=v0.0.3 DRY_RUN=1 >"$work/output"
 grep -Fq 'gh release create v0.0.3 dist/waga-v0.0.3.tar.gz dist/SHA256SUMS' "$work/output" || fail 'DRY_RUN の公開コマンド'
 grep -Fq "gh release view v0.0.3" "$work/output" || fail 'DRY_RUN の確認コマンド'
 nothing_created
-printf 'PASS: publish の事前チェックと DRY_RUN\n'
+expect_auto_version() {
+    local version=$1
+    env -u VERSION -u MAKEFLAGS -u MFLAGS WAGA_EXPECTED_VERSION="$version" make publish DRY_RUN=1 >"$work/output"
+    grep -Fxq "VERSION=$version" "$work/output" || fail "自動選択の VERSION ($version)"
+    grep -Fq "gh release create $version dist/waga-$version.tar.gz dist/SHA256SUMS" "$work/output" ||
+        fail "自動選択の公開コマンド ($version)"
+    nothing_created
+}
+
+expect_auto_version v0.0.1
+git tag test
+git tag v1
+expect_auto_version v0.0.1
+git tag v0.0.3
+expect_auto_version v0.0.4
+git tag v0.0.9
+git tag v0.0.10
+expect_auto_version v0.0.11
+git tag v0.0.99
+expect_auto_version v0.0.100
+printf 'PASS: publish の事前チェック、DRY_RUN、自動バージョン選択\n'

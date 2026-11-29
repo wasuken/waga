@@ -3,8 +3,37 @@ set -euo pipefail
 
 fail() { printf 'エラー: %s\n' "$*" >&2; exit 1; }
 
+version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
 version=${VERSION:-}
-[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'VERSION を vX.Y.Z 形式で指定してください'
+if [[ -z $version ]]; then
+    # Makefile は未指定でも空の VERSION を export する。明示的な VERSION= は拒否する。
+    make_flags=${MAKEFLAGS:-}
+    if [[ $make_flags == *' -- '* && " ${make_flags##* -- } " == *' VERSION= '* ]]; then
+        fail 'VERSION を vX.Y.Z 形式で指定してください'
+    fi
+    tags=$(git tag --list | LC_ALL=C sort -V) || fail 'タグの一覧を取得できません'
+    latest=''
+    while IFS= read -r tag; do
+        if [[ $tag =~ $version_pattern ]]; then
+            latest=$tag
+        fi
+    done <<<"$tags"
+    version=v0.0.1
+    if [[ -n $latest ]]; then
+        patch=${latest##*.}
+        patch=${patch#"${patch%%[!0]*}"}
+        # 末尾の9から繰り上げ、Bashの整数範囲を超えるパッチ番号にも対応する。
+        zeros=''
+        while [[ $patch == *9 ]]; do
+            patch=${patch%9}
+            zeros+=0
+        done
+        digit=${patch: -1}
+        version="${latest%.*}.${patch%?}$(( ${digit:-0} + 1 ))$zeros"
+    fi
+fi
+[[ $version =~ $version_pattern ]] || fail 'VERSION を vX.Y.Z 形式で指定してください'
+printf 'VERSION=%s\n' "$version"
 status=$(git status --porcelain --untracked-files=all) || fail '作業ツリーを確認できません'
 [[ -z $status ]] || fail '作業ツリーに未コミットの変更があります'
 head=$(git rev-parse HEAD) || fail 'HEAD を確認できません'

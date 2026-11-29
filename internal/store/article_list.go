@@ -24,7 +24,7 @@ const (
 
 type ArticleFilters struct {
 	Query, Sort, Tag, Source string
-	PendingOnly              bool
+	State                    string
 }
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
@@ -57,7 +57,7 @@ func ListRepresentatives(ctx context.Context, db *sql.DB, page, size int, filter
 	rows, err := db.QueryContext(ctx, `
 		WITH matching AS (
 			SELECT a.id, a.title, coalesce(s.name, '') AS source, a.summary, a.fetched_at,
-				a.summary_state = 'pending' AS pending, a.mermaid <> '' AS has_diagram
+				a.summary_state AS state, a.mermaid <> '' AS has_diagram
 			FROM clusters AS c
 			JOIN articles AS a ON a.id = c.representative_article_id
 			LEFT JOIN sources AS s ON s.id = a.source_id
@@ -76,30 +76,30 @@ func ListRepresentatives(ctx context.Context, db *sql.DB, page, size int, filter
 				)
 			)
 		), bounds AS (
-			SELECT count(*) FILTER (WHERE NOT pending) AS done,
-				count(*) FILTER (WHERE pending) AS pending_count
+			SELECT count(*) FILTER (WHERE state = 'done') AS done,
+				count(*) FILTER (WHERE state = 'pending') AS pending_count
 			FROM matching
 		), selected AS (
 			SELECT min(:page, last) AS current, last, done, pending_count
 			FROM (
-				SELECT *, max(1, (pending_count + CASE WHEN :pending_only THEN 0 ELSE done END + :size - 1) / :size) AS last
+				SELECT *, max(1, (CASE :state WHEN 'done' THEN done WHEN 'pending' THEN pending_count ELSE done + pending_count END + :size - 1) / :size) AS last
 				FROM bounds
 			)
 		), listing AS (
 			SELECT a.* FROM matching AS a
-			WHERE NOT :pending_only OR a.pending
+			WHERE :state = '' OR a.state = :state
 			ORDER BY `+order+`
 			LIMIT :size OFFSET (SELECT (current - 1) * :size FROM selected)
 		)
 		SELECT current, last, done, pending_count, a.id, a.title, a.source, a.summary,
-			a.fetched_at, a.pending, a.has_diagram,
+			a.fetched_at, a.state = 'pending', a.has_diagram,
 			(SELECT json_group_array(name ORDER BY name, t.id)
 			 FROM article_tags AS at JOIN tags AS t ON t.id = at.tag_id
 			 WHERE at.article_id = a.id)
 		FROM selected LEFT JOIN listing AS a ON true
 		ORDER BY `+order,
 		sql.Named("size", size), sql.Named("page", page), sql.Named("source", filters.Source),
-		sql.Named("pending_only", filters.PendingOnly), sql.Named("tag", filters.Tag), sql.Named("patterns", string(encoded)))
+		sql.Named("state", filters.State), sql.Named("tag", filters.Tag), sql.Named("patterns", string(encoded)))
 	if err != nil {
 		return RepresentativePage{}, err
 	}

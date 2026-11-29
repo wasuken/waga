@@ -88,7 +88,7 @@ flowchart LR
 - 重複判定は共有タグ数と取得時刻で候補クラスタを並べ、代表の保存済み要約と新着の冒頭を比較する。記事・タグの関連・クラスタは一括で保存する。
 - 巡回は取得候補を全ソースで順位付けし、上位K件を順に処理する。既出URLは記事と同じトランザクションで記録する。実行件数は `runs` とrunログに記録する。
 - 代表記事は保存後に本文を取得して要約する。本文は抽出とAI呼び出しに使い、DBには要約と検証済みの図を保存する。巡回の冒頭で要約保留中の代表記事を再処理する。要約に失敗した記事のIDと理由は実行ログに記録する。
-- `waga serve` は`serve_addr` で待ち受ける。既定は `127.0.0.1:8090`。`cmd/waga/serve.go` と `cmd/waga/article_list.html` は記事カードを取得日のJST日付で区切り、詳細へ案内する。`internal/store/article_list.go` は代表記事の検索、要約待ちを含む絞り込み、状態別件数の集計、20件ずつの取得を行う。既定の並び順は取得日時の降順。`/healthz` は稼働状態を返す。
+- `waga serve` は`serve_addr` で待ち受ける。既定は `127.0.0.1:8090`。`cmd/waga/serve.go` と `cmd/waga/article_list.html` は記事カードを取得日のJST日付で区切り、詳細へ案内する。`internal/store/article_list.go` は代表記事の検索、要約状態を含む絞り込み、状態別件数の集計、20件ずつの取得を行う。既定の並び順は取得日時の降順。`/healthz` は稼働状態を返す。
 - `cmd/waga/layout.html` と `layout.go` は全HTML画面のヘッダーとパスに応じた現在地を管理する。色・書体・共通部品は `cmd/waga/static/app.css` にまとめ、記事の図と同じ `/static/` から配信する。
 - `cmd/waga/article_page.go` と `cmd/waga/article_page.html` は記事の要約状態と同じクラスタの記事を表示する。図は許可リストで再検証し、描画できる場合は `/static/` から固定版のMermaidと初期化スクリプトを配信し、折りたたみを開いたときに描画する。図を描画できない場合はエスケープ済みのテキストを表示する。
 - `cmd/waga/admin.go` と `cmd/waga/admin.html` はソースと設定の管理を担当する。ソース一覧の未要約件数は `internal/store/sources.go` で集計する。GETは読み取り専用のDB接続を使い、POSTはCSRFトークンと送信元ホストを確認してから書き込み接続を開く。ソース追加はCLIと検証・登録処理を共有し、設定フォームは `internal/config/` の既知の設定だけを扱う。

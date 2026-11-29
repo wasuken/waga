@@ -83,11 +83,20 @@ func webHandler(db *sql.DB) http.Handler {
 
 		query := r.URL.Query()
 		filters := store.ArticleFilters{
-			PendingOnly: query.Get("summary") == "pending",
-			Query:       limitQueryValue(query.Get("q"), 200),
-			Sort:        limitQueryValue(query.Get("sort"), 32),
-			Tag:         limitQueryValue(query.Get("tag"), 256),
-			Source:      limitQueryValue(query.Get("source"), 256),
+			State:  query.Get("state"),
+			Query:  limitQueryValue(query.Get("q"), 200),
+			Sort:   limitQueryValue(query.Get("sort"), 32),
+			Tag:    limitQueryValue(query.Get("tag"), 256),
+			Source: limitQueryValue(query.Get("source"), 256),
+		}
+		// 旧形式のブックマークは state が指定されていないときだけ受け付ける。
+		if !query.Has("state") && query.Get("summary") == "pending" {
+			filters.State = "pending"
+		}
+		switch filters.State {
+		case "done", "pending":
+		default:
+			filters.State = ""
 		}
 		switch filters.Sort {
 		case store.SortDateDesc, store.SortDateAsc, store.SortSource:
@@ -135,14 +144,11 @@ func limitQueryValue(value string, limit int) string {
 func listingURL(filters store.ArticleFilters, page int) string {
 	query := url.Values{}
 	for key, value := range map[string]string{
-		"q": filters.Query, "sort": filters.Sort, "tag": filters.Tag, "source": filters.Source,
+		"q": filters.Query, "sort": filters.Sort, "tag": filters.Tag, "source": filters.Source, "state": filters.State,
 	} {
 		if value != "" {
 			query.Set(key, value)
 		}
-	}
-	if filters.PendingOnly {
-		query.Set("summary", "pending")
 	}
 	if page > 0 {
 		query.Set("page", strconv.Itoa(page))
@@ -169,20 +175,24 @@ type articleFilterChip struct {
 }
 
 type articleListing struct {
-	Days                                      []articleDay
-	Filters                                   store.ArticleFilters
-	Sources                                   []store.SourceEntry
-	TagChips                                  []articleFilterChip
-	Current, Last, Total, Done, Pending       int
-	Previous, Next, Clear, AllURL, PendingURL string
+	Days                                               []articleDay
+	Filters                                            store.ArticleFilters
+	Sources                                            []store.SourceEntry
+	TagChips                                           []articleFilterChip
+	Current, Last, Total, Done, Pending                int
+	DoneCount, PendingCount                            int
+	Previous, Next, Clear, AllURL, DoneURL, PendingURL string
 }
 
 func newArticleListing(page store.RepresentativePage, filters store.ArticleFilters, sources []store.SourceEntry, now time.Time) articleListing {
 	view := articleListing{
 		Filters: filters, Sources: sources, Current: page.Current, Last: page.Last,
-		Done: page.Done, Pending: page.Pending,
+		Done: page.Done, Pending: page.Pending, DoneCount: page.Done, PendingCount: page.Pending,
 	}
-	if filters.PendingOnly {
+	switch filters.State {
+	case "done":
+		view.Pending = 0
+	case "pending":
 		view.Done = 0
 	}
 	view.Total = view.Done + view.Pending
@@ -198,9 +208,11 @@ func newArticleListing(page store.RepresentativePage, filters store.ArticleFilte
 		view.Clear = listingURL(clear, 0)
 	}
 	status := filters
-	status.PendingOnly = false
+	status.State = ""
 	view.AllURL = listingURL(status, 0)
-	status.PendingOnly = true
+	status.State = "done"
+	view.DoneURL = listingURL(status, 0)
+	status.State = "pending"
 	view.PendingURL = listingURL(status, 0)
 
 	today := now.In(siteJST).Format(time.DateOnly)

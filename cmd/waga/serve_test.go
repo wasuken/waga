@@ -194,7 +194,7 @@ func TestWebArticleSearch(t *testing.T) {
 				}
 				previous = position
 			}
-			if tc.want == "" && !strings.Contains(body, "記事はまだありません") {
+			if tc.want == "" && !strings.Contains(body, "該当する記事はありません") {
 				t.Fatal(body)
 			}
 			if tc.query.Get("q") == long+"余分" && !strings.Contains(body, `value="`+long+`"`) {
@@ -343,5 +343,81 @@ func TestWebShutdown(t *testing.T) {
 		}
 	case <-time.After(480 * time.Millisecond):
 		t.Fatal("キャンセル後500ms以内に終了しませんでした")
+	}
+}
+
+func TestWebArticleSummaryFilters(t *testing.T) {
+	db, handler := webFixture(t)
+	for i := 1; i <= 24; i++ {
+		article := store.Article{
+			URL: fmt.Sprintf("https://example.com/state/%d", i), Title: fmt.Sprintf("記事 %02d", i),
+			SourceID: 1, FetchedAt: time.Unix(int64(i), 0), Tags: []string{"Go"},
+		}
+		switch {
+		case i <= 21:
+			article.Summary = "要約本文"
+		case i == 23:
+			article.Tags = []string{"別タグ"}
+		case i == 24:
+			article.Tags = []string{"待ちのみ"}
+		}
+		if _, err := store.SaveArticle(t.Context(), db, article, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		query, active, doneLabel, pendingLabel string
+		count                                  int
+		hasPending, hasDone                    bool
+	}{
+		{"", "すべて", "要約済み 21", "要約待ち 3", 20, true, true},
+		{"state=xxx", "すべて", "要約済み 21", "要約待ち 3", 20, true, true},
+		{"state=xxx&summary=pending", "すべて", "要約済み 21", "要約待ち 3", 20, true, true},
+		{"state=done", "要約済み 21", "要約済み 21", "要約待ち 3", 20, false, true},
+		{"state=pending", "要約待ち 3", "要約済み 21", "要約待ち 3", 3, true, false},
+		{"tag=Go", "すべて", "要約済み 21", "要約待ち 1", 20, true, true},
+		{"state=done&tag=Go", "要約済み 21", "要約済み 21", "要約待ち 1", 20, false, true},
+		{"state=pending&tag=Go", "要約待ち 1", "要約済み 21", "要約待ち 1", 1, true, false},
+		{"state=done&tag=" + url.QueryEscape("待ちのみ"), "要約済み 0", "要約済み 0", "要約待ち 1", 0, false, false},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			body := webRequest(t, handler, http.MethodGet, "/?"+tc.query, http.StatusOK)
+			if strings.Count(body, `class="article-card"`) != tc.count ||
+				strings.Contains(body, `class="badge badge-pending"`) != tc.hasPending ||
+				strings.Contains(body, `class="badge badge-done"`) != tc.hasDone {
+				t.Fatal("絞り込み結果が不正です")
+			}
+			all, done, pending := strings.Index(body, ">すべて</a>"), strings.Index(body, ">"+tc.doneLabel+"</a>"),
+				strings.Index(body, ">"+tc.pendingLabel+"</a>")
+			if all < 0 || done <= all || pending <= done ||
+				!strings.Contains(body, `aria-current="true">`+tc.active+"</a>") {
+				t.Fatal("要約状態チップの件数・順序・選択状態が不正です")
+			}
+			if tc.count == 0 && !strings.Contains(body, "該当する記事はありません") {
+				t.Fatal("絞り込み結果が0件の案内がありません")
+			}
+		})
+	}
+
+	path := "/?q=記事&sort=date_asc&source=" + url.QueryEscape("巡回元") + "&state=done&tag=Go"
+	first := html.UnescapeString(webRequest(t, handler, http.MethodGet, path, http.StatusOK))
+	second := html.UnescapeString(webRequest(t, handler, http.MethodGet, path+"&page=2", http.StatusOK))
+	params := url.Values{"q": {"記事"}, "sort": {"date_asc"}, "source": {"巡回元"}, "state": {"done"}, "tag": {"Go"}}
+	for _, link := range []struct{ body, rel, page string }{{first, "next", "2"}, {second, "prev", "1"}} {
+		params.Set("page", link.page)
+		if !strings.Contains(link.body, `rel="`+link.rel+`" href="/?`+params.Encode()+`"`) {
+			t.Errorf("ページ送りに絞り込み条件が引き継がれていません: %s", link.rel)
+		}
+	}
+	params.Del("page")
+	for _, chip := range []struct{ state, label string }{{"", "すべて"}, {"done", "要約済み 21"}, {"pending", "要約待ち 1"}} {
+		params.Del("state")
+		if chip.state != "" {
+			params.Set("state", chip.state)
+		}
+		if !strings.Contains(first, `href="/?`+params.Encode()+`"`) {
+			t.Errorf("%s チップに他の絞り込み条件が引き継がれていません", chip.label)
+		}
 	}
 }

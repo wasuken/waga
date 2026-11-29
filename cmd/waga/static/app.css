@@ -263,6 +263,12 @@ th {
   max-width: 100%;
 }
 
+.edition-filters .chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .edition-filters .chip-active {
   background: var(--accent);
   border-color: var(--accent);

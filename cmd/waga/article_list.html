@@ -33,12 +33,13 @@
     </label>
     {{end}}
     {{if .Filters.Tag}}<input type="hidden" name="tag" value="{{.Filters.Tag}}">{{end}}
-    {{if .Filters.PendingOnly}}<input type="hidden" name="summary" value="pending">{{end}}
+    {{if .Filters.State}}<input type="hidden" name="state" value="{{.Filters.State}}">{{end}}
     <button class="button button-primary" type="submit">適用</button>
   </form>
   <nav class="edition-filters" aria-label="記事の絞り込み">
-    <a class="chip chip-filter{{if not .Filters.PendingOnly}} chip-active{{end}}" href="{{.AllURL}}"{{if not .Filters.PendingOnly}} aria-current="true"{{end}}>すべて</a>
-    <a class="chip chip-filter{{if .Filters.PendingOnly}} chip-active{{end}}" href="{{.PendingURL}}"{{if .Filters.PendingOnly}} aria-current="true"{{end}}>要約待ち {{.Pending}}</a>
+    <a class="chip chip-filter{{if not .Filters.State}} chip-active{{end}}" href="{{.AllURL}}"{{if not .Filters.State}} aria-current="true"{{end}}>すべて</a>
+    <a class="chip chip-filter{{if eq .Filters.State "done"}} chip-active{{end}}" href="{{.DoneURL}}"{{if eq .Filters.State "done"}} aria-current="true"{{end}}>要約済み {{.DoneCount}}</a>
+    <a class="chip chip-filter{{if eq .Filters.State "pending"}} chip-active{{end}}" href="{{.PendingURL}}"{{if eq .Filters.State "pending"}} aria-current="true"{{end}}>要約待ち {{.PendingCount}}</a>
     {{if .TagChips}}
     <div class="edition-tags" role="group" aria-label="タグ">
       {{range .TagChips}}
@@ -79,7 +80,7 @@
     {{end}}
   </section>
   {{else}}
-  <p>記事はまだありません</p>
+  {{if or .Filters.State .Filters.Tag .Filters.Query .Filters.Source}}<p>該当する記事はありません</p>{{else}}<p>記事はまだありません</p>{{end}}
   {{end}}
   {{template "article-pages" .}}
   <p class="edition-note">カードをタップすると詳細に移動します。元記事は詳細画面の『元記事を開く』から。</p>

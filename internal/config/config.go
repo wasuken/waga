@@ -10,6 +10,7 @@ import (
 
 type Settings struct {
 	ServeAddr                string
+	ServeBaseURL             string
 	AIEndpoint               string
 	AIModel                  string
 	AIMaxTokens              int
@@ -43,6 +44,7 @@ type setting struct {
 
 func definitions(values *Settings) []setting {
 	return []setting{
+		{"serve_base_url", `""`, &values.ServeBaseURL, false},
 		{"serve_addr", `"127.0.0.1:8090"`, &values.ServeAddr, false},
 		{"body_max_chars", "8000", &values.BodyMaxChars, false},             // 未決。
 		{"mermaid_max_lines", "40", &values.MermaidMaxLines, false},         // 未決。

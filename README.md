@@ -30,7 +30,7 @@ tar -xzf waga-v0.0.1.tar.gz
 cd waga-v0.0.1
 ```
 
-初回はrootで `/etc/waga/` を作成し、`.env.example` を参考に `/etc/waga/.env` を用意します。既存の `.env` は更新時も使います。必須キーは `required_env_keys` で管理し、現在は未決のためコメントだけです。ダミー値は実値に置き換え、実値をリリースやリポジトリに含めないでください。
+初回はrootで `/etc/waga/` を作成し、`.env.example` を参考に `/etc/waga/.env` を用意します。既存の `.env` は更新時も使います。必須キーは `required_env_keys` で管理します。ダミー値は実値に置き換え、実値をリリースやリポジトリに含めないでください。
 
 ```sh
 install -d -m 0755 /etc/waga
@@ -40,10 +40,15 @@ if [ ! -e /etc/waga/.env ]; then
 fi
 ./install.sh
 /opt/waga/current/bin/waga version
-systemctl list-timers --all waga-run.timer
+systemctl list-timers --all waga-run.timer waga-digest.timer
 ```
 
 インストーラーは `.env` を `fcc` 所有の0600に設定します。各サービスの環境変数はsystemdが `EnvironmentFile` として読み込みます。定期タイマーは毎日03:00 JSTに設定され、インストーラーで有効化されます。このリリースでは `waga run` にAIクライアントの接続が必要で、AI未設定時は終了コード2が返ります。巡回を運用できる状態になったら `systemctl start waga-run.timer` で現在のブートでも起動します。
+
+Discordの日次配信は設定画面で `discord_webhook_url` を保存し、「テスト送信」で確認します。
+図がある記事のリンクを添える場合は、設定画面で閲覧者がアクセスできる公開ベースURLを
+`serve_base_url` にJSON文字列として設定します。日次タイマーは毎日07:00 JSTに実行します。
+初回配置後の現在のブートでも実行するには `systemctl start waga-digest.timer` を使います。
 
 `waga-serve.service` は初回配置時に有効化して起動します。既定のWeb画面は
 `http://127.0.0.1:8090/` です。更新時は有効化状態を維持し、稼働中のサービスを

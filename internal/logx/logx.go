@@ -77,6 +77,8 @@ const (
 	MigrationStarted AppEvent = iota + 1
 	MigrationFinished
 	MigrationFailed
+	DigestSkipped
+	DigestFailed
 )
 
 type AppLevel uint8
@@ -88,8 +90,9 @@ const (
 )
 
 type AppRecord struct {
-	Level AppLevel `json:"level"`
-	Event AppEvent `json:"event"`
+	Level   AppLevel `json:"level"`
+	Event   AppEvent `json:"event"`
+	Message string   `json:"message,omitempty"`
 }
 
 type entry struct {

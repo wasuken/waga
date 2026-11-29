@@ -11,8 +11,9 @@ DIST_DIR="$dist" make release VERSION=v0.0.1
 (cd "$dist" && sha256sum --strict -c SHA256SUMS)
 tar -xzf "$dist/waga-v0.0.1.tar.gz" -C "$work"
 release="$work/waga-v0.0.1"
-expected=$'./.env.example\n./REPO\n./SHA256SUMS\n./SHA256SUMS.seed\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./config/sources.seed.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-run.service\n./systemd/waga-run.timer\n./systemd/waga-serve.service\n./waga-update'
+expected=$'./.env.example\n./REPO\n./SHA256SUMS\n./SHA256SUMS.seed\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./config/sources.seed.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-digest.service\n./systemd/waga-digest.timer\n./systemd/waga-run.service\n./systemd/waga-run.timer\n./systemd/waga-serve.service\n./waga-update'
 [[ $(cd "$release" && find . -type f -print | LC_ALL=C sort) == "$expected" ]] || fail "同梱ファイル一覧"
+if grep -qi discord "$release/required_env_keys"; then fail "Discord は必須環境変数ではありません"; fi
 (cd "$release" && sha256sum --strict -c SHA256SUMS SHA256SUMS.seed)
 [[ $("$release/bin/waga" version) == "waga v0.0.1" ]] || fail "リリースのバージョン"
 
@@ -40,6 +41,7 @@ serve_version() {
 }
 case $* in
     'daemon-reload') ;;
+    'enable waga-digest.timer') printf 'enabled\n' >"$WAGA_PREFIX/digest-timer-state" ;;
     'enable waga-run.timer') printf 'enabled\n' >"$WAGA_PREFIX/timer-state" ;;
     'enable --now waga-serve.service')
         printf 'enabled\n' >"$WAGA_PREFIX/serve-enabled"
@@ -99,10 +101,12 @@ current="$root/opt/waga/current"
 [[ $(<"$root/serve-version") == "waga v0.0.1" ]] || fail "Webサービスの初回バージョン"
 cmp "$release/waga-update" "$root/usr/local/sbin/waga-update"
 cmp "$release/REPO" "$current/REPO"
+[[ $(<"$root/digest-timer-state") == enabled ]] || fail "初回のダイジェストタイマー有効化"
+printf 'disabled\n' >"$root/digest-timer-state"
 printf 'disabled\n' >"$root/timer-state"
 printf 'disabled\n' >"$root/serve-enabled"
 [[ $("$current/bin/waga" version) == "waga v0.0.1" ]] || fail "配置済みのバージョン"
-for unit in waga-run.service waga-run.timer waga-serve.service fcc-server.service; do
+for unit in waga-digest.service waga-digest.timer waga-run.service waga-run.timer waga-serve.service fcc-server.service; do
     cmp "$release/systemd/$unit" "$root/etc/systemd/system/$unit"
 done
 cmp "$work/original.env" "$root/etc/waga/.env"
@@ -129,6 +133,8 @@ bash tests/update.sh "$work" "$tools" "$root" "$dist"
 [[ -s $db.bak ]] || fail "更新前のDBバックアップがありません"
 cmp "$work/original.env" "$root/etc/waga/.env"
 [[ $(<"$root/timer-state") == disabled ]] || fail "更新後のタイマー無効状態"
+[[ $(<"$root/digest-timer-state") == disabled ]] || fail "更新後のダイジェストタイマー無効状態"
+[[ $(grep -cx 'enable waga-digest.timer' "$root/systemctl.log") == 1 ]] || fail "ダイジェストタイマーの有効化回数"
 [[ $(grep -cx 'enable waga-run.timer' "$root/systemctl.log") == 1 ]] || fail "タイマーの有効化回数"
 [[ $(grep -cx 'enable --now waga-serve.service' "$root/systemctl.log") == 1 ]] || fail "Webサービスの有効化回数"
 [[ $(grep -cx 'restart waga-serve.service' "$root/systemctl.log") == 1 ]] || fail "Webサービスの再起動回数"

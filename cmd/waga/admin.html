@@ -31,7 +31,17 @@
           <small id="{{.Key}}-hint">{{.Hint}}{{if eq $.InvalidKey .Key}}で入力してください。{{end}}</small>
         </p>
       {{end}}
+      <p>
+        <label for="discord_webhook_url">discord_webhook_url</label>
+        <input id="discord_webhook_url" name="discord_webhook_url" type="password" autocomplete="new-password" aria-describedby="discord-webhook-status" {{if eq .InvalidKey "discord_webhook_url"}}aria-invalid="true"{{end}}>
+        <small id="discord-webhook-status">{{.DiscordStatus}}。空欄で保存すると現在の設定を維持します。</small>
+      </p>
       <button type="submit">保存</button>
+    </form>
+    <form method="post" action="/settings/discord-test">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button type="submit">テスト送信</button>
+      <button type="submit" formaction="/settings/discord-delete">削除</button>
     </form>
   {{else}}
     <h1>ソース</h1>

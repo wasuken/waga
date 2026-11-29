@@ -44,16 +44,22 @@ func webSecurityHeaders(next http.Handler) http.Handler {
 }
 
 func siteHandler(db *sql.DB, path string, options fetch.Options) http.Handler {
-	admin := adminRoutes{db: db, path: path, options: options}
+	return siteHandlerWithDiscord(db, path, options, nil)
+}
+
+func siteHandlerWithDiscord(db *sql.DB, path string, options fetch.Options, client *http.Client) http.Handler {
+	admin := adminRoutes{db: db, path: path, options: options, discordClient: client}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /sources", admin.show)
 	mux.HandleFunc("GET /settings", admin.show)
-	registerArticlePages(mux, db, articleAssets)
 	mux.HandleFunc("GET /admin.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		fmt.Fprint(w, adminCSS)
 	})
 	mux.HandleFunc("POST /settings", admin.post)
+	mux.HandleFunc("POST /settings/discord-delete", admin.post)
+	mux.HandleFunc("POST /settings/discord-test", admin.post)
+	registerArticlePages(mux, db, articleAssets)
 	mux.HandleFunc("POST /sources/add", admin.post)
 	mux.HandleFunc("POST /sources/{id}/enable", admin.post)
 	mux.HandleFunc("POST /sources/{id}/disable", admin.post)
@@ -68,9 +74,10 @@ func siteHandler(db *sql.DB, path string, options fetch.Options) http.Handler {
 }
 
 type adminRoutes struct {
-	db      *sql.DB
-	path    string
-	options fetch.Options
+	db            *sql.DB
+	path          string
+	options       fetch.Options
+	discordClient *http.Client
 }
 
 func requestCookie(r *http.Request, name string) string {
@@ -134,13 +141,14 @@ func validPost(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type adminPage struct {
-	Settings   bool
-	CSRF       string
-	Sources    []store.SourceEntry
-	Fields     []config.FormField
-	Notice     string
-	Success    bool
-	InvalidKey string
+	Settings      bool
+	CSRF          string
+	Sources       []store.SourceEntry
+	Fields        []config.FormField
+	Notice        string
+	Success       bool
+	InvalidKey    string
+	DiscordStatus string
 }
 
 func (a adminRoutes) show(w http.ResponseWriter, r *http.Request) {
@@ -153,6 +161,7 @@ func (a adminRoutes) show(w http.ResponseWriter, r *http.Request) {
 	data := adminPage{Settings: r.URL.Path == "/settings", CSRF: token}
 	if data.Settings {
 		data.Fields, err = config.FormFields(r.Context(), a.db)
+		data.DiscordStatus = discordStatus(r, a.db)
 	} else {
 		data.Sources, err = store.ListSources(r.Context(), a.db)
 	}
@@ -174,6 +183,14 @@ func (p *adminPage) applyNotice(code string) {
 		p.Notice, p.Success = "ソースを追加しました", true
 	case "updated":
 		p.Notice, p.Success = "ソースの有効状態を変更しました", true
+	case "discord-deleted":
+		p.Notice, p.Success = "Discord Webhook URL を削除しました", true
+	case "discord-test-ok":
+		p.Notice, p.Success = "Discord にテストを送信しました", true
+	case "discord-test-failed":
+		p.Notice = "Discord にテストを送信できませんでした"
+	case "setting-" + config.DiscordWebhookKey:
+		p.Notice, p.InvalidKey = config.ErrDiscordWebhookURL.Error(), config.DiscordWebhookKey
 	case "saved":
 		p.Notice, p.Success = "設定を保存しました", true
 	case "duplicate":
@@ -205,7 +222,7 @@ func (a adminRoutes) post(w http.ResponseWriter, r *http.Request) {
 	}
 
 	destination := "/sources"
-	if r.URL.Path == "/settings" {
+	if r.URL.Path == "/settings" || strings.HasPrefix(r.URL.Path, "/settings/") {
 		destination = "/settings"
 	}
 	code := a.update(r)
@@ -215,6 +232,13 @@ func (a adminRoutes) post(w http.ResponseWriter, r *http.Request) {
 
 func (a adminRoutes) update(r *http.Request) string {
 	ctx := r.Context()
+	if r.URL.Path == "/settings/discord-test" {
+		webhook, err := config.DiscordWebhook(ctx, a.db)
+		if err != nil || webhook == nil || sendDiscord(ctx, a.discordClient, webhook, "テスト") != nil {
+			return "discord-test-failed"
+		}
+		return "discord-test-ok"
+	}
 	db, err := store.Open(a.path)
 	if err != nil {
 		return "failed"
@@ -231,6 +255,11 @@ func (a adminRoutes) update(r *http.Request) string {
 			return "failed"
 		}
 		return "saved"
+	case "/settings/discord-delete":
+		if err := config.DeleteDiscordWebhook(ctx, db); err != nil {
+			return "failed"
+		}
+		return "discord-deleted"
 	case "/sources/add":
 		name, err := validatedSourceName(r.PostForm.Get("name"))
 		if err != nil {
@@ -262,4 +291,23 @@ func (a adminRoutes) update(r *http.Request) string {
 			return "updated"
 		}
 	}
+}
+
+func discordStatus(r *http.Request, db *sql.DB) string {
+	webhook, err := config.DiscordWebhook(r.Context(), db)
+	if err != nil {
+		return "設定を確認してください"
+	}
+	if webhook == nil {
+		return "未設定"
+	}
+	path := strings.TrimRight(webhook.EscapedPath(), "/")
+	last := path[strings.LastIndex(path, "/")+1:]
+	if len(last) > 4 {
+		last = last[len(last)-4:]
+	}
+	if last == "" {
+		return "設定済み (" + webhook.Hostname() + ")"
+	}
+	return "設定済み (" + webhook.Hostname() + " / …" + last + ")"
 }

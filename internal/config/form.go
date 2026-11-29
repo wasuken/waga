@@ -79,6 +79,20 @@ func SaveForm(ctx context.Context, db *sql.DB, form url.Values) (string, error) 
 		}
 		fields[item.key] = value
 	}
+	if submitted, ok := form[DiscordWebhookKey]; ok {
+		if len(submitted) != 1 {
+			return DiscordWebhookKey, ErrDiscordWebhookURL
+		}
+		if raw := strings.TrimSpace(submitted[0]); raw != "" {
+			if _, err := ParseDiscordWebhookURL(raw); err != nil {
+				return DiscordWebhookKey, err
+			}
+			encoded, _ := json.Marshal(raw)
+			fields[DiscordWebhookKey] = string(encoded)
+		} else if len(fields) == 0 {
+			return "", nil
+		}
+	}
 	if len(fields) == 0 {
 		return "", errors.New("保存する設定がありません")
 	}

@@ -1,7 +1,7 @@
 <!-- arch:project-structure | Project layout | Map the main directories to their responsibilities. -->
 ## プロジェクト構成
 
-- `cmd/waga/` はCLIの起点で、巡回対象の管理と保存済み記事のWeb表示も行う。`cmd/waga/static/` の記事詳細用アセットはGoバイナリに埋め込む。
+- `cmd/waga/` はCLIの起点で、巡回対象の管理、保存済み記事のWeb表示、Discordへの日次配信も行う。`cmd/waga/static/` の記事詳細用アセットはGoバイナリに埋め込む。
 - `internal/pipeline/` は単発の巡回実行、順位付け、処理件数の記録を担当する。
 - `internal/config/` はSQLite設定の既定値、読み込み、保存を担当する。
 - `internal/store/` はSQLiteの初期化、スキーマバージョン管理、巡回対象の保存、代表記事一覧と記事詳細の取得を担当する。
@@ -16,7 +16,7 @@
 - `internal/tagname/` はタグ名と別名の比較規則を定義する。
 - `internal/logx/` は型付きログをキューに受け付け、JST日付別のJSONLに追記する。
 - `scripts/` はリリースの生成・公開とVMの更新を担当し、`tests/` は公開・配置・更新を検証する。
-- `systemd/` は定期巡回、Webサービス、FCCのユニット、`config/` は設定の雛形と初期ソースのSQLを格納する。
+- `systemd/` は定期巡回、Discord日次配信、Webサービス、FCCのユニット、`config/` は設定の雛形と初期ソースのSQLを格納する。
 
 <!-- arch:high-level-diagram | System map | Show the system overview and connections between major components. -->
 ## システム構成
@@ -33,6 +33,10 @@ flowchart LR
     ReadViews --> Detail["記事詳細"]
     Detail -->|図を再検証| Check
     Detail -->|同一オリジンの JS| Browser["ブラウザで図を描画"]
+    DigestTimer["毎日07:00 JST"] --> Digest["waga digest"]
+    Digest -->|読み取り専用| DB
+    Digest --> Discord["Discord Webhook"]
+    Admin -->|テスト送信| Discord
     Serve --> Admin["ソース・設定の変更"]
     Admin -->|CSRF検証後に書き込み| DB
     Seed["初期ソースのSQL"] --> SourceCLI
@@ -85,6 +89,8 @@ flowchart LR
 - `waga serve` は`serve_addr` で待ち受ける。既定は `127.0.0.1:8090`。`cmd/waga/serve.go` は検索フォームとページ送りを表示し、`internal/store/article_list.go` は代表記事を検索・絞り込み・整列して20件ずつ取得する。既定の並び順は取得日時の降順。`/healthz` は稼働状態を返す。
 - `cmd/waga/article_page.go` は記事の要約と図をHTMLで表示する。図は許可リストで再検証し、描画できる場合は `/static/` から固定版のMermaidと初期化スクリプトを配信する。図を描画できない場合はエスケープ済みのテキストを表示する。
 - `cmd/waga/admin.go` はソースと設定の管理を担当する。GETは読み取り専用のDB接続を使い、POSTはCSRFトークンと送信元ホストを確認してから書き込み接続を開く。ソース追加はCLIと検証・登録処理を共有し、設定フォームは `internal/config/` の既知の設定だけを扱う。
+- `cmd/waga/digest.go` は直近24時間に保存された代表記事を最大10件取得し、Discordの本文上限に合わせて配信する。保存時刻は記事と同じトランザクションで記録したクラスタ作成時刻を使う。
+- 設定画面はWebhookの保存・削除・テスト送信を扱う。Webhookの秘密値は設定フォームに返さない。`serve_base_url` を設定すると、図がある記事の配信本文から `/articles/{id}` の記事ページを参照できる。
 - `cmd/waga/history.go` は履歴と統計を読み取り専用で表示する。実行ログは `internal/logx/` が実行IDで抽出し、最新1000行を対象にする。日別の保存件数は保存済み記事の取得日時をJSTで集計する。
 - ロガーは `app`、`fetch`、`ai`、`run` を種別ごとに書く。キューが満杯なら破棄数を記録し、終了時は受け付け済みの行を書き切る。
 
@@ -98,6 +104,7 @@ flowchart LR
 
 - 公開RSS・Atomフィードと公開記事ページをHTTPまたはHTTPSで取得する。
 - GitHub Releases で配布アーカイブとチェックサムを公開し、VMの更新時に取得する。
+- 日次ダイジェストと設定画面のテスト送信は、DBの `discord_webhook_url` で指定したHTTPSのDiscord Webhookに送る。
 - FCCの `/v1/messages` をループバック経由で呼び出す。配置時は `/etc/waga/.env` に `FCC_TOKEN` が必要。
 
 <!-- arch:deployment-infrastructure | Build and deploy | Outline where the system runs and how changes reach it. -->
@@ -112,7 +119,7 @@ flowchart LR
     Update --> Installer["検証済みの install.sh"]
     Package --> Installer
     Installer --> Release["/opt/waga/releases と current"]
-    Installer --> Units["巡回タイマー・Webサービス・FCCのsystemdユニット"]
+    Installer --> Units["巡回・Discord配信タイマー、Webサービス、FCCのsystemdユニット"]
     Installer --> Database["/var/lib/wagaのDBと更新前バックアップ"]
 ```
 

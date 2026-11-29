@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/owner/waga/internal/ai"
 	"github.com/owner/waga/internal/fetch"
@@ -44,7 +45,7 @@ func execute(ctx context.Context, args []string, out, errOut io.Writer, client a
 }
 
 func run(ctx context.Context, args []string, out, errOut io.Writer, client ai.Client, options fetch.Options) error {
-	usage := errors.New("使い方: waga version | migrate [-db DB] [-backup] | serve [-db DB] | run [-db DB] | fetchtest [-db DB] URL | source <list|add|enable|disable|seed>")
+	usage := errors.New("使い方: waga version | migrate [-db DB] [-backup] | serve [-db DB] | run [-db DB] | digest [-db DB] | fetchtest [-db DB] URL | source <list|add|enable|disable|seed>")
 	if len(args) == 0 {
 		return usage
 	}
@@ -81,7 +82,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, client ai.Cl
 		return errors.Join(err, logger.Close())
 	case "source":
 		return runSource(ctx, args[1:], out, errOut, options)
-	case "run", "serve", "fetchtest":
+	case "run", "serve", "fetchtest", "digest":
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		flags.SetOutput(errOut)
 		path := flags.String("db", store.DefaultPath, "SQLiteファイル")
@@ -93,6 +94,9 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, client ai.Cl
 		}
 		if args[0] == "serve" {
 			return runWeb(ctx, *path, options)
+		}
+		if args[0] == "digest" {
+			return runDigest(ctx, *path, nil, time.Now())
 		}
 		if args[0] == "run" {
 			return runPipeline(ctx, *path, out, client, options)

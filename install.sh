@@ -23,7 +23,8 @@ units="$prefix/etc/systemd/system"
 sbin="$prefix/usr/local/sbin"
 payload=(.env.example REPO SHA256SUMS.seed VERSION bin/waga config/settings.example.sql config/sources.seed.sql
          install.sh required_env_keys waga-update
-         systemd/fcc-server.service systemd/waga-run.service systemd/waga-run.timer systemd/waga-serve.service)
+         systemd/fcc-server.service systemd/waga-digest.service systemd/waga-digest.timer
+         systemd/waga-run.service systemd/waga-run.timer systemd/waga-serve.service)
 
 check_bundle() (
     cd -- "$1" || return 1
@@ -97,10 +98,12 @@ serve_exists=0
 if [[ -e $units/waga-serve.service || -L $units/waga-serve.service ]]; then
     serve_exists=1
 fi
-timer_exists=0
-if [[ -e $units/waga-run.timer || -L $units/waga-run.timer ]]; then
-    timer_exists=1
-fi
+new_timers=()
+for timer in waga-run.timer waga-digest.timer; do
+    if [[ ! -e $units/$timer && ! -L $units/$timer ]]; then
+        new_timers+=("$timer")
+    fi
+done
 if [[ -L $opt/current ]]; then
     previous=$(readlink -- "$opt/current")
 elif [[ -e $opt/current ]]; then
@@ -159,14 +162,14 @@ fi
 update_stage=$(mktemp -d -- "$sbin/.waga-update.XXXXXX")
 install -m 0755 -- "$destination/waga-update" "$update_stage/waga-update"
 mv -Tf -- "$update_stage/waga-update" "$sbin/waga-update"
-for name in waga-run.service waga-run.timer waga-serve.service fcc-server.service; do
+for name in waga-digest.service waga-digest.timer waga-run.service waga-run.timer waga-serve.service fcc-server.service; do
     install -m 0644 -- "$destination/systemd/$name" "$units/$name"
 done
 if [[ $test_mode != 1 || ${WAGA_TEST_SYSTEMCTL:-0} == 1 ]]; then
     systemctl daemon-reload
-    if [[ $timer_exists == 0 ]]; then
-        systemctl enable waga-run.timer
-    fi
+    for timer in "${new_timers[@]}"; do
+        systemctl enable "$timer"
+    done
 fi
 
 run_waga() {

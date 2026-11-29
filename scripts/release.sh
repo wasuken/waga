@@ -24,7 +24,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.versi
 install -m 0755 install.sh scripts/waga-update "$release/"
 install -m 0644 .env.example required_env_keys "$release/"
 install -m 0644 config/settings.example.sql config/sources.seed.sql "$release/config/"
-install -m 0644 systemd/{waga-run.service,waga-run.timer,waga-serve.service,fcc-server.service} "$release/systemd/"
+install -m 0644 systemd/{waga-digest.service,waga-digest.timer,waga-run.service,waga-run.timer,waga-serve.service,fcc-server.service} "$release/systemd/"
 printf '%s\n' "$version" >"$release/VERSION"
 printf '%s\n' "$repo" >"$release/REPO"
 (
@@ -32,7 +32,7 @@ printf '%s\n' "$repo" >"$release/REPO"
     sha256sum config/sources.seed.sql >SHA256SUMS.seed
     sha256sum .env.example REPO SHA256SUMS.seed VERSION bin/waga config/settings.example.sql config/sources.seed.sql \
         install.sh required_env_keys waga-update systemd/fcc-server.service systemd/waga-run.service systemd/waga-run.timer \
-        systemd/waga-serve.service >SHA256SUMS
+        systemd/waga-serve.service systemd/waga-digest.service systemd/waga-digest.timer >SHA256SUMS
 )
 tar -C "$stage" -czf "$stage/$name.tar.gz" "$name"
 (cd -- "$stage" && sha256sum "$name.tar.gz" >SHA256SUMS)

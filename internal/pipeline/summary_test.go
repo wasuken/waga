@@ -3,6 +3,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/owner/waga/internal/ai"
 	"github.com/owner/waga/internal/logx"
@@ -145,6 +147,10 @@ func TestCancelDuringSummary(t *testing.T) {
 		t.Fatal("キャンセルが間に合いません")
 	}
 	checkStates(t, d, 1, 0)
+	var failures int
+	if err := d.DB.QueryRow("SELECT failure_count FROM runs").Scan(&failures); err != nil || failures != 0 {
+		t.Fatalf("キャンセル時の失敗件数 = %d, err = %v", failures, err)
+	}
 }
 
 func checkStates(t *testing.T, d Deps, pending, done int) {
@@ -187,5 +193,80 @@ func TestRejectedDiagramSavesSummaryAndPendingComparisonUsesTitle(t *testing.T) 
 		Scan(&summary, &diagram, &diagrammable)
 	if err != nil || summary != "第一行\n第二行\n第三行" || diagram != "" || diagrammable {
 		t.Fatalf("summary=%q diagram=%q diagrammable=%v err=%v", summary, diagram, diagrammable, err)
+	}
+}
+
+func TestSummaryFailuresInRunLogs(t *testing.T) {
+	d, _ := fixture(t, false)
+	d.Settings.DailyLimit = 1
+	root := filepath.Join(filepath.Dir(d.LockPath), "logs")
+	d.Logger = logx.New(root, 32, nil)
+	defer d.Logger.Close()
+	ctx := t.Context()
+	start := time.Now()
+	d.Client = fakeAI(func(_ context.Context, prompt string) (string, error) {
+		if strings.Contains(prompt, "<body>") {
+			return "", errors.New("先頭\r\n" + strings.Repeat("理由", 120) + "末尾")
+		}
+		return "[]", nil
+	})
+	first, err := Run(ctx, d)
+	if err != nil || first.Saved != 1 || first.Failed != 1 {
+		t.Fatalf("新着処理 = %+v, err = %v", first, err)
+	}
+	var articleID int64
+	if err := d.DB.QueryRow("SELECT id FROM articles").Scan(&articleID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.DB.Exec("UPDATE sources SET enabled=0"); err != nil {
+		t.Fatal(err)
+	}
+	d.Client = fakeAI(func(_ context.Context, _ string) (string, error) {
+		return `{"summary":"1文だけ。","diagrammable":false,"mermaid":""}`, nil
+	})
+	second, err := Run(ctx, d)
+	if err != nil || second.Saved != 0 || second.Failed != 1 {
+		t.Fatalf("再処理 = %+v, err = %v", second, err)
+	}
+	var firstID, secondID int64
+	if err := d.DB.QueryRow("SELECT min(id), max(id) FROM runs").Scan(&firstID, &secondID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		runID int64
+		want  string
+		long  bool
+	}{
+		{firstID, "先頭 理由", true},
+		{secondID, "要約は2〜6行が必要です(実際: 1行)", false},
+	} {
+		lines, _, err := logx.ReadRunLogs(ctx, root, tc.runID, start, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found int
+		for _, line := range lines {
+			var failure logx.RunFailureRecord
+			if err := json.Unmarshal([]byte(line.JSON), &failure); err != nil {
+				t.Fatal(err)
+			}
+			if failure.Stage == "" {
+				continue
+			}
+			found++
+			size := utf8.RuneCountInString(failure.Error)
+			if line.Kind != "run" || failure.RunID != tc.runID || failure.ArticleID != articleID ||
+				failure.Stage != "summary" || !strings.Contains(failure.Error, tc.want) ||
+				strings.ContainsAny(failure.Error, "\r\n") || size > 200 || (tc.long && size != 200) {
+				t.Errorf("実行ログが不正です: %+v (%d 文字)", failure, size)
+			}
+		}
+		if found != 1 {
+			t.Errorf("実行 %d の要約失敗ログが %d 件です", tc.runID, found)
+		}
 	}
 }

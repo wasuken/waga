@@ -77,7 +77,7 @@ func Run(ctx context.Context, deps Deps) (summary Summary, err error) {
 				Fetched: summary.Fetched, Seen: summary.Seen, Limited: summary.Limited, RateLimited: summary.RateLimited})
 		}
 	}()
-	if err := retrySummaries(ctx, deps, &summary); err != nil || summary.RateLimited {
+	if err := retrySummaries(ctx, deps, runID, &summary); err != nil || summary.RateLimited {
 		return summary, err
 	}
 	candidates, err := collect(ctx, deps, runID, &summary)
@@ -108,7 +108,7 @@ func Run(ctx context.Context, deps Deps) (summary Summary, err error) {
 			} else {
 				summary.Saved++
 				if !decision.Same {
-					err = summarizeArticle(ctx, deps, store.PendingSummary{
+					err = summarizeArticle(ctx, deps, runID, store.PendingSummary{
 						ArticleID: decision.ArticleID, URL: item.URL, Title: item.Title, SourceName: item.sourceName,
 					})
 				}
@@ -132,13 +132,13 @@ func recordFailure(ctx context.Context, summary *Summary, err error) error {
 	return nil
 }
 
-func retrySummaries(ctx context.Context, deps Deps, summary *Summary) error {
+func retrySummaries(ctx context.Context, deps Deps, runID int64, summary *Summary) error {
 	pending, err := store.ListPendingSummaries(ctx, deps.DB, deps.Settings.PendingSummaryLimit)
 	if err != nil {
 		return err
 	}
 	for _, job := range pending {
-		err := summarizeArticle(ctx, deps, job)
+		err := summarizeArticle(ctx, deps, runID, job)
 		if err := recordFailure(ctx, summary, err); err != nil || summary.RateLimited {
 			return err
 		}
@@ -146,7 +146,14 @@ func retrySummaries(ctx context.Context, deps Deps, summary *Summary) error {
 	return nil
 }
 
-func summarizeArticle(ctx context.Context, deps Deps, job store.PendingSummary) error {
+func summarizeArticle(ctx context.Context, deps Deps, runID int64, job store.PendingSummary) (err error) {
+	defer func() {
+		if deps.Logger != nil && err != nil && ctx.Err() == nil {
+			deps.Logger.RunFailure(logx.RunFailureRecord{
+				RunID: runID, ArticleID: job.ArticleID, Stage: "summary", Error: err.Error(),
+			})
+		}
+	}()
 	body, err := article.FetchBodyWith(ctx, job.URL, deps.Settings, deps.Fetcher)
 	if err != nil {
 		return err

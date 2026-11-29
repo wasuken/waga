@@ -71,6 +71,13 @@ type RunRecord struct {
 	DurationMS  int64 `json:"duration_ms"`
 }
 
+type RunFailureRecord struct {
+	RunID     int64  `json:"run_id"`
+	ArticleID int64  `json:"article_id"`
+	Stage     string `json:"stage"`
+	Error     string `json:"error"`
+}
+
 type AppEvent uint8
 
 const (
@@ -128,6 +135,12 @@ func (w *Writer) Fetch(record FetchRecord) { w.enqueue("fetch", record) }
 func (w *Writer) AI(record AIRecord)       { w.enqueue("ai", record) }
 func (w *Writer) Run(record RunRecord)     { w.enqueue("run", record) }
 func (w *Writer) App(record AppRecord)     { w.enqueue("app", record) }
+
+func (w *Writer) RunFailure(record RunFailureRecord) {
+	message := []rune(strings.Join(strings.Fields(record.Error), " "))
+	record.Error = string(message[:min(len(message), 200)])
+	w.enqueue("run", record)
+}
 
 func (w *Writer) enqueue(kind string, data any) {
 	w.mu.RLock()
@@ -188,6 +201,11 @@ func (w *Writer) write(item entry) error {
 		line = struct {
 			timestamp
 			RunRecord
+		}{stamp, record}
+	case RunFailureRecord:
+		line = struct {
+			timestamp
+			RunFailureRecord
 		}{stamp, record}
 	case AppRecord:
 		line = struct {

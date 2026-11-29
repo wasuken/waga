@@ -190,3 +190,26 @@ func TestWebStats(t *testing.T) {
 	webRequest(t, handler, http.MethodPost, "/runs", http.StatusMethodNotAllowed)
 	webRequest(t, handler, http.MethodPost, "/stats", http.StatusMethodNotAllowed)
 }
+
+func TestWebRunSummaryFailure(t *testing.T) {
+	root, db, handler := historyFixture(t)
+	now := time.Now()
+	runID, err := store.StartRun(t.Context(), db, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := logx.New(root, 1, func() time.Time { return now })
+	writer.RunFailure(logx.RunFailureRecord{
+		RunID: runID, ArticleID: 42, Stage: "summary", Error: "出力が上限で途切れました",
+	})
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	body := webRequest(t, handler, http.MethodGet, fmt.Sprintf("/runs/%d", runID), http.StatusOK)
+	for _, want := range []string{`&#34;article_id&#34;:42`, `&#34;stage&#34;:&#34;summary&#34;`, "出力が上限で途切れました"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("実行ログに %q がありません: %s", want, body)
+		}
+	}
+}

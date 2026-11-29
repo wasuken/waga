@@ -207,3 +207,28 @@ func TestFCCCancel(t *testing.T) {
 		t.Fatal("キャンセルから500ms以内に戻りませんでした")
 	}
 }
+
+func TestFCCMaxTokensStop(t *testing.T) {
+	for _, block := range []string{
+		`{"type":"thinking","thinking":"途中の推論"}`,
+		`{"type":"text","text":"途中の回答"}`,
+	} {
+		t.Run(block, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				io.WriteString(w, `{"stop_reason":"max_tokens","content":[`+block+`]}`)
+			}))
+			defer server.Close()
+			client, retries := newTestFCC(t, server.URL, testToken)
+			got, err := CompleteParsed(t.Context(), client, "prompt", retries, func(string) (string, error) {
+				t.Error("出力上限で途切れた応答がパーサーに渡されました")
+				return "", nil
+			})
+			if got != "" || !errors.Is(err, errFCCMaxTokens) || !strings.Contains(err.Error(), "出力が上限で途切れました") ||
+				int(calls.Load()) != retries+1 {
+				t.Fatalf("応答=%q, err=%v, 呼び出し回数=%d", got, err, calls.Load())
+			}
+		})
+	}
+}

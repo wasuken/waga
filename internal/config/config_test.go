@@ -25,7 +25,7 @@ func TestDefaultsAndSavedSettings(t *testing.T) {
 	}
 	if got.AIEndpoint != "http://127.0.0.1:8082" ||
 		got.AIModel != "anthropic/nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b" ||
-		got.AIMaxTokens != 2048 || got.AITimeoutSec != 120 {
+		got.AIMaxTokens != 4096 || got.AITimeoutSec != 120 {
 		t.Fatalf("AIの既定値 = %+v", got)
 	}
 	got.AIEndpoint, got.AIModel = "http://[::1]:8082", "test-model"

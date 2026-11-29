@@ -7,6 +7,6 @@
 -- INSERT INTO settings (key, value) VALUES
 --     ('ai_endpoint', '"http://127.0.0.1:8082"'),
 --     ('ai_model', '"anthropic/nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"'),
---     ('ai_max_tokens', '2048'),
+--     ('ai_max_tokens', '4096'),
 --     ('ai_timeout_sec', '120')
 -- ON CONFLICT(key) DO UPDATE SET value=excluded.value;

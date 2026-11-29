@@ -19,7 +19,7 @@ func CompleteParsed[T any](ctx context.Context, client Client, prompt string, re
 			return zero, canceled
 		}
 		if err != nil {
-			if attempt < retries && (errors.Is(err, ErrEmptyResponse) || errors.Is(err, errFCCServer)) {
+			if attempt < retries && (errors.Is(err, ErrEmptyResponse) || errors.Is(err, errFCCServer) || errors.Is(err, errFCCMaxTokens)) {
 				continue
 			}
 			return zero, fmt.Errorf("AI呼び出し: %w", err)

@@ -52,7 +52,7 @@ func definitions(values *Settings) []setting {
 		{"pending_summary_limit", "10", &values.PendingSummaryLimit, false}, // 未決。
 		{"ai_endpoint", `"http://127.0.0.1:8082"`, &values.AIEndpoint, false},
 		{"ai_model", `"anthropic/nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"`, &values.AIModel, false},
-		{"ai_max_tokens", "2048", &values.AIMaxTokens, false},
+		{"ai_max_tokens", "4096", &values.AIMaxTokens, false},
 		{"ai_timeout_sec", "120", &values.AITimeoutSec, false},
 		{"run_lock_path", `""`, &values.RunLockPath, false},
 		{"daily_limit", "20", &values.DailyLimit, false}, // 未決。暫定値。

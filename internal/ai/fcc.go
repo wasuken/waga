@@ -20,6 +20,7 @@ import (
 var (
 	ErrEmptyResponse  = errors.New("AIのテキスト応答が空です")
 	ErrAuthentication = errors.New("FCCの認証に失敗しました")
+	errFCCMaxTokens   = errors.New("出力が上限で途切れました")
 	errFCCServer      = errors.New("FCCのサーバーエラー")
 )
 
@@ -127,7 +128,8 @@ func (f *FCC) CompleteWithSystem(ctx context.Context, prompt, system string) (st
 	}
 
 	var result struct {
-		Content []struct {
+		StopReason string `json:"stop_reason"`
+		Content    []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
@@ -137,6 +139,9 @@ func (f *FCC) CompleteWithSystem(ctx context.Context, prompt, system string) (st
 			return "", ctx.Err()
 		}
 		return "", errors.New("FCCの応答を読み取れません")
+	}
+	if result.StopReason == "max_tokens" {
+		return "", errFCCMaxTokens
 	}
 	var response strings.Builder
 	for _, block := range result.Content {

@@ -11,7 +11,7 @@ DIST_DIR="$dist" make release VERSION=v0.0.1
 (cd "$dist" && sha256sum --strict -c SHA256SUMS)
 tar -xzf "$dist/waga-v0.0.1.tar.gz" -C "$work"
 release="$work/waga-v0.0.1"
-expected=$'./.env.example\n./REPO\n./SHA256SUMS\n./SHA256SUMS.seed\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./config/sources.seed.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-run.service\n./systemd/waga-run.timer\n./waga-update'
+expected=$'./.env.example\n./REPO\n./SHA256SUMS\n./SHA256SUMS.seed\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./config/sources.seed.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-run.service\n./systemd/waga-run.timer\n./systemd/waga-serve.service\n./waga-update'
 [[ $(cd "$release" && find . -type f -print | LC_ALL=C sort) == "$expected" ]] || fail "同梱ファイル一覧"
 (cd "$release" && sha256sum --strict -c SHA256SUMS SHA256SUMS.seed)
 [[ $("$release/bin/waga" version) == "waga v0.0.1" ]] || fail "リリースのバージョン"
@@ -27,9 +27,27 @@ cat >"$tools/systemctl" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"$WAGA_PREFIX/systemctl.log"
+serve_version() {
+    local command
+    while IFS= read -r line; do
+        if [[ $line == ExecStart=* ]]; then
+            command=${line#ExecStart=}
+            break
+        fi
+    done <"$WAGA_PREFIX/etc/systemd/system/waga-serve.service"
+    [[ $command == '/opt/waga/current/bin/waga serve' ]]
+    "$WAGA_PREFIX${command% serve}" version >"$WAGA_PREFIX/serve-version"
+}
 case $* in
     'daemon-reload') ;;
     'enable waga-run.timer') printf 'enabled\n' >"$WAGA_PREFIX/timer-state" ;;
+    'enable --now waga-serve.service')
+        printf 'enabled\n' >"$WAGA_PREFIX/serve-enabled"
+        printf 'active\n' >"$WAGA_PREFIX/serve-active"
+        serve_version
+        ;;
+    'is-active --quiet waga-serve.service') [[ $(<"$WAGA_PREFIX/serve-active") == active ]] ;;
+    'restart waga-serve.service') serve_version ;;
     *) exit 1 ;;
 esac
 STUB
@@ -77,11 +95,14 @@ current="$root/opt/waga/current"
 [[ $(readlink "$current") == releases/v0.0.1 ]] || fail "初回の current"
 [[ $(<"$root/timer-state") == enabled ]] || fail "初回のタイマー有効化"
 [[ $(stat -c '%a' "$root/usr/local/sbin/waga-update") == 755 ]] || fail "waga-update のモード"
+[[ $(<"$root/serve-enabled") == enabled && $(<"$root/serve-active") == active ]] || fail "Webサービスの初回有効化・起動"
+[[ $(<"$root/serve-version") == "waga v0.0.1" ]] || fail "Webサービスの初回バージョン"
 cmp "$release/waga-update" "$root/usr/local/sbin/waga-update"
 cmp "$release/REPO" "$current/REPO"
 printf 'disabled\n' >"$root/timer-state"
+printf 'disabled\n' >"$root/serve-enabled"
 [[ $("$current/bin/waga" version) == "waga v0.0.1" ]] || fail "配置済みのバージョン"
-for unit in waga-run.service waga-run.timer fcc-server.service; do
+for unit in waga-run.service waga-run.timer waga-serve.service fcc-server.service; do
     cmp "$release/systemd/$unit" "$root/etc/systemd/system/$unit"
 done
 cmp "$work/original.env" "$root/etc/waga/.env"
@@ -109,4 +130,7 @@ bash tests/update.sh "$work" "$tools" "$root" "$dist"
 cmp "$work/original.env" "$root/etc/waga/.env"
 [[ $(<"$root/timer-state") == disabled ]] || fail "更新後のタイマー無効状態"
 [[ $(grep -cx 'enable waga-run.timer' "$root/systemctl.log") == 1 ]] || fail "タイマーの有効化回数"
+[[ $(grep -cx 'enable --now waga-serve.service' "$root/systemctl.log") == 1 ]] || fail "Webサービスの有効化回数"
+[[ $(grep -cx 'restart waga-serve.service' "$root/systemctl.log") == 1 ]] || fail "Webサービスの再起動回数"
+[[ $(<"$root/serve-enabled") == disabled && $(<"$root/serve-active") == inactive ]] || fail "Webサービスの無効・停止状態"
 printf 'PASS: リリース検証、前提チェック4件、配置、冪等性、更新とDBバックアップ、FCC未導入時の警告\n'

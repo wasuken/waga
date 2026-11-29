@@ -1,0 +1,18 @@
+[Unit]
+Description=waga のWeb画面
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=waga
+EnvironmentFile=/etc/waga/.env
+ExecStart=/opt/waga/current/bin/waga serve
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/waga
+
+[Install]
+WantedBy=multi-user.target

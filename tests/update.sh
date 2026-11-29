@@ -70,6 +70,10 @@ expect_success update "$dist"
 grep -Fq 'v0.0.1 → v0.0.2' "$work/update.log" || fail '更新前後のバージョン'
 [[ $(readlink "$opt/current") == releases/v0.0.2 ]] || fail '最新への更新'
 cmp "$work/original.env" "$root/etc/waga/.env"
+[[ $(<"$root/serve-version") == "waga v0.0.2" ]] || fail '更新後のWebサービスのバージョン'
+[[ $(<"$root/serve-enabled") == disabled && $(<"$root/serve-active") == active ]] ||
+    fail '稼働中のWebサービスの有効化状態が変更された'
+printf 'inactive\n' >"$root/serve-active"
 expect_success update "$dist" v0.0.2
 [[ $(readlink "$opt/current") == releases/v0.0.2 ]] || fail '同じ版を再更新'
 db="$root/var/lib/waga/waga.db"

@@ -16,7 +16,7 @@
 - `internal/tagname/` はタグ名と別名の比較規則を定義する。
 - `internal/logx/` は型付きログをキューに受け付け、JST日付別のJSONLに追記する。
 - `scripts/` はリリースの生成・公開とVMの更新を担当し、`tests/` は公開・配置・更新を検証する。
-- `systemd/` は定期巡回とFCCのユニット、`config/` は設定の雛形と初期ソースのSQLを格納する。
+- `systemd/` は定期巡回、Webサービス、FCCのユニット、`config/` は設定の雛形と初期ソースのSQLを格納する。
 
 <!-- arch:high-level-diagram | System map | Show the system overview and connections between major components. -->
 ## システム構成
@@ -108,11 +108,11 @@ flowchart LR
     Update --> Installer["検証済みの install.sh"]
     Package --> Installer
     Installer --> Release["/opt/waga/releases と current"]
-    Installer --> Units["巡回タイマーとFCCのsystemdユニット"]
+    Installer --> Units["巡回タイマー・Webサービス・FCCのsystemdユニット"]
     Installer --> Database["/var/lib/wagaのDBと更新前バックアップ"]
 ```
 
-リリースには初期ソースのSQL、更新スクリプト、GitHubの配布元を示す `REPO` を同梱する。インストーラーは更新スクリプトを `/usr/local/sbin/waga-update` に配置し、タイマーは初回だけ有効にする。ロールバックは `current` の切り替えで行い、DBの更新前バックアップは `/var/lib/waga/waga.db.bak` に保持する。
+リリースには初期ソースのSQL、更新スクリプト、GitHubの配布元を示す `REPO` を同梱する。インストーラーは更新スクリプトを `/usr/local/sbin/waga-update` に配置し、タイマーは初回だけ有効にする。Webサービスはユニットの初回配置時に有効化して起動し、更新時は有効化状態を保ち、稼働中の場合だけ移行後に再起動する。ロールバックは `current` の切り替えで行い、DBの更新前バックアップは `/var/lib/waga/waga.db.bak` に保持する。
 
 配置とFCCの手動セットアップは [README.md](README.md) に記載する。
 

@@ -45,6 +45,10 @@ systemctl list-timers --all waga-run.timer
 
 インストーラーは `.env` を `fcc` 所有の0600に設定します。各サービスの環境変数はsystemdが `EnvironmentFile` として読み込みます。定期タイマーは毎日03:00 JSTに設定され、インストーラーで有効化されます。このリリースでは `waga run` にAIクライアントの接続が必要で、AI未設定時は終了コード2が返ります。巡回を運用できる状態になったら `systemctl start waga-run.timer` で現在のブートでも起動します。
 
+`waga-serve.service` は初回配置時に有効化して起動します。既定のWeb画面は
+`http://127.0.0.1:8090/` です。更新時は有効化状態を維持し、稼働中のサービスを
+DB移行後に再起動します。
+
 ## FCCのセットアップ
 
 wagaのインストール後、FCCを手動で導入します。配布元とキーの入手先は、[free-claude-code](https://github.com/alishahryar1/free-claude-code) と [NVIDIA NIM](https://build.nvidia.com) です。

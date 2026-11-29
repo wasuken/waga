@@ -23,7 +23,7 @@ units="$prefix/etc/systemd/system"
 sbin="$prefix/usr/local/sbin"
 payload=(.env.example REPO SHA256SUMS.seed VERSION bin/waga config/settings.example.sql config/sources.seed.sql
          install.sh required_env_keys waga-update
-         systemd/fcc-server.service systemd/waga-run.service systemd/waga-run.timer)
+         systemd/fcc-server.service systemd/waga-run.service systemd/waga-run.timer systemd/waga-serve.service)
 
 check_bundle() (
     cd -- "$1" || return 1
@@ -93,6 +93,10 @@ done <"$bundle/required_env_keys"
 destination="$opt/releases/$version"
 target="releases/$version"
 previous=''
+serve_exists=0
+if [[ -e $units/waga-serve.service || -L $units/waga-serve.service ]]; then
+    serve_exists=1
+fi
 timer_exists=0
 if [[ -e $units/waga-run.timer || -L $units/waga-run.timer ]]; then
     timer_exists=1
@@ -155,7 +159,7 @@ fi
 update_stage=$(mktemp -d -- "$sbin/.waga-update.XXXXXX")
 install -m 0755 -- "$destination/waga-update" "$update_stage/waga-update"
 mv -Tf -- "$update_stage/waga-update" "$sbin/waga-update"
-for name in waga-run.service waga-run.timer fcc-server.service; do
+for name in waga-run.service waga-run.timer waga-serve.service fcc-server.service; do
     install -m 0644 -- "$destination/systemd/$name" "$units/$name"
 done
 if [[ $test_mode != 1 || ${WAGA_TEST_SYSTEMCTL:-0} == 1 ]]; then
@@ -180,6 +184,15 @@ else
 fi
 [[ $(run_waga version) == "waga $version" ]] || fail 'インストール済みバイナリのバージョンが一致しません'
 run_waga "${migration[@]}"
+
+# Webサービスは新しいバイナリの配置とDBの移行が済んでから起動する。
+if [[ $test_mode != 1 || ${WAGA_TEST_SYSTEMCTL:-0} == 1 ]]; then
+    if [[ $serve_exists == 0 ]]; then
+        systemctl enable --now waga-serve.service
+    elif [[ $previous != "$target" ]] && systemctl is-active --quiet waga-serve.service; then
+        systemctl restart waga-serve.service
+    fi
+fi
 
 if [[ $test_mode == 1 ]]; then
     command -v fcc-server >/dev/null 2>&1 || warn 'fcc-server が PATH にありません。FCC は手動でセットアップしてください'

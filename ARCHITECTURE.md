@@ -15,7 +15,7 @@
 - `internal/mermaidcheck/` は許可した形式のフローチャートを検証する。
 - `internal/tagname/` はタグ名と別名の比較規則を定義する。
 - `internal/logx/` は型付きログをキューに受け付け、JST日付別のJSONLに追記する。
-- `scripts/` はリリース生成、`tests/` はインストーラーの検証を担当する。
+- `scripts/` はリリースの生成・公開とVMの更新を担当し、`tests/` は公開・配置・更新を検証する。
 - `systemd/` は定期巡回とFCCのユニット、`config/` は設定の雛形と初期ソースのSQLを格納する。
 
 <!-- arch:high-level-diagram | System map | Show the system overview and connections between major components. -->
@@ -85,6 +85,7 @@ flowchart LR
 ## 外部連携
 
 - 公開RSS・Atomフィードと公開記事ページをHTTPまたはHTTPSで取得する。
+- GitHub Releases で配布アーカイブとチェックサムを公開し、VMの更新時に取得する。
 - FCCの `/v1/messages` をループバック経由で呼び出す。配置時は `/etc/waga/.env` に `FCC_TOKEN` が必要。
 
 <!-- arch:deployment-infrastructure | Build and deploy | Outline where the system runs and how changes reach it. -->
@@ -92,14 +93,18 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Build["Archboxでmake release"] --> Package["静的バイナリと検証用チェックサム"]
-    Package --> Installer["LXCでinstall.sh"]
+    Publish["make publish で事前確認とGoの検証"] --> Build["make release"]
+    Build --> Package["配布アーカイブとSHA256SUMS"]
+    Package --> GitHub["GitHub Releases"]
+    GitHub --> Update["VMで waga-update"]
+    Update --> Installer["検証済みの install.sh"]
+    Package --> Installer
     Installer --> Release["/opt/waga/releases と current"]
     Installer --> Units["巡回タイマーとFCCのsystemdユニット"]
     Installer --> Database["/var/lib/wagaのDBと更新前バックアップ"]
 ```
 
-リリースにはバイナリに埋め込んだ初期ソースのSQLと、確認用の `SHA256SUMS.seed` を同梱する。
+リリースには初期ソースのSQL、更新スクリプト、GitHubの配布元を示す `REPO` を同梱する。インストーラーは更新スクリプトを `/usr/local/sbin/waga-update` に配置し、タイマーは初回だけ有効にする。ロールバックは `current` の切り替えで行い、DBの更新前バックアップは `/var/lib/waga/waga.db.bak` に保持する。
 
 配置とFCCの手動セットアップは [README.md](README.md) に記載する。
 

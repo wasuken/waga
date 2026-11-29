@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() { printf 'エラー: %s\n' "$*" >&2; exit 1; }
+version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+prefix=${WAGA_PREFIX:-}
+if [[ ${WAGA_TEST:-0} == 1 ]]; then
+    [[ $prefix == /* && -d $prefix ]] || fail 'テストには既存の WAGA_PREFIX を指定してください'
+    prefix=$(cd -- "$prefix" && pwd -P) || fail 'WAGA_PREFIX を確認できません'
+    [[ $prefix != / ]] || fail 'テストにはルート以外の WAGA_PREFIX を指定してください'
+    [[ ${WAGA_TEST_EUID:-0} == 0 ]] || fail 'root で実行してください'
+else
+    [[ $EUID == 0 ]] || fail 'root で実行してください'
+fi
+[[ -z $prefix || $prefix == /* ]] || fail 'WAGA_PREFIX は絶対パスで指定してください'
+[[ $# -le 1 ]] || fail '使い方: waga-update [vX.Y.Z | --rollback]'
+
+opt="$prefix/opt/waga"
+current="$opt/current"
+installed=$(readlink -- "$current") || fail '現在のリリースを確認できません'
+previous=${installed#releases/}
+[[ $installed == "releases/$previous" && $previous =~ $version_pattern && -d $current ]] ||
+    fail 'current が有効なリリースを指していません'
+
+# 桁数に上限を設けず、各成分を数値順に比較する。
+version_before() {
+    local LC_ALL=C left right i
+    local -a a b
+    IFS=. read -r -a a <<<"${1#v}"
+    IFS=. read -r -a b <<<"${2#v}"
+    for i in 0 1 2; do
+        left=${a[i]}; right=${b[i]}
+        while [[ $left == 0?* ]]; do left=${left#0}; done
+        while [[ $right == 0?* ]]; do right=${right#0}; done
+        if [[ $left == "$right" ]]; then continue; fi
+        if (( ${#left} != ${#right} )); then
+            (( ${#left} < ${#right} ))
+        else
+            [[ $left < $right ]]
+        fi
+        return
+    done
+    return 1
+}
+
+work=''
+cleanup() { if [[ -n $work ]]; then rm -rf -- "$work"; fi; }
+trap cleanup EXIT
+
+version=${1:-}
+if [[ $version == --rollback ]]; then
+    candidate=''
+    for dir in "$opt/releases/"*; do
+        name=${dir##*/}
+        [[ -d $dir && ! -L $dir && $name =~ $version_pattern ]] || continue
+        version_before "$name" "$previous" || continue
+        if [[ -z $candidate ]] || version_before "$candidate" "$name"; then
+            candidate=$name
+        fi
+    done
+    [[ -n $candidate ]] || fail '現在より前のリリースがありません'
+    work=$(mktemp -d -- "$opt/.rollback.XXXXXX") || fail '作業ディレクトリを作成できません'
+    ln -s -- "releases/$candidate" "$work/current" && mv -Tf -- "$work/current" "$current" ||
+        fail 'current を切り替えられません'
+    printf 'waga を %s から %s に戻しました。\n' "$previous" "$candidate"
+    printf 'DB は前方のみのマイグレーションです。更新前のバックアップは %s にあります。\n' "$prefix/var/lib/waga/waga.db.bak"
+    exit 0
+fi
+
+if (( $# == 1 )); then
+    [[ $version =~ $version_pattern ]] || fail 'バージョンを vX.Y.Z 形式で指定してください'
+fi
+repo_file="$current/REPO"
+if [[ ! -f $repo_file ]]; then
+    # REPO が同梱される前の版へ戻した場合は、配置済みの新しい版から読み直す。
+    newest=''
+    for dir in "$opt/releases/"*; do
+        name=${dir##*/}
+        [[ -d $dir && ! -L $dir && $name =~ $version_pattern && -f $dir/REPO ]] || continue
+        if [[ -z $newest ]] || version_before "$newest" "$name"; then
+            newest=$name
+            repo_file="$dir/REPO"
+        fi
+    done
+fi
+[[ -f $repo_file ]] || fail '配置済みのリリースに REPO がありません'
+repo=$(<"$repo_file")
+[[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ && ${repo#*/} != . && ${repo#*/} != .. ]] ||
+    fail 'REPO が owner/name 形式ではありません'
+releases="https://github.com/$repo/releases"
+if [[ -z $version ]]; then
+    headers=$(curl --disable --fail --silent --show-error --head --proto '=https' "$releases/latest") ||
+        fail '最新バージョンを取得できません'
+    while IFS= read -r line; do
+        line=${line%$'\r'}
+        if [[ ${line,,} == location:* ]]; then
+            location=${line#*:}
+            location=${location#"${location%%[![:blank:]]*}"}
+            case $location in
+                "$releases/tag/"*) version=${location#"$releases/tag/"} ;;
+                "/$repo/releases/tag/"*) version=${location#"/$repo/releases/tag/"} ;;
+            esac
+        fi
+    done <<<"$headers"
+    [[ $version =~ $version_pattern ]] || fail '最新リリースのタグが vX.Y.Z 形式ではありません'
+fi
+base=${WAGA_UPDATE_BASE_URL:-$releases/download/$version}
+protocols='=https'
+if [[ -n ${WAGA_UPDATE_BASE_URL:-} ]]; then
+    protocols='=https,http,file'
+fi
+work=$(mktemp -d) || fail '作業ディレクトリを作成できません'
+archive="waga-$version.tar.gz"
+for asset in "$archive" SHA256SUMS; do
+    curl --disable --fail --silent --show-error --location --proto "$protocols" --proto-redir '=https,http' \
+        --output "$work/$asset" -- "${base%/}/$asset" || fail "$asset を取得できません"
+done
+
+cd -- "$work"
+# 検証対象はダウンロードしたアーカイブ1件に固定する。
+expected=$(sha256sum -- "$archive") || fail 'アーカイブのチェックサムを計算できません'
+if [[ $(<SHA256SUMS) != "$expected" ]] || ! sha256sum -c -- SHA256SUMS; then
+    fail 'アーカイブのチェックサムが一致しません'
+fi
+package="waga-$version"
+# 展開前に、通常ファイルとディレクトリだけが所定の配下にあることを確認する。
+entries=$(LC_ALL=C tar -tzf "$archive" --quoting-style=escape) || fail 'アーカイブの展開に失敗しました'
+details=$(LC_ALL=C tar -tvzf "$archive" --quoting-style=escape) || fail 'アーカイブの展開に失敗しました'
+while IFS= read -r entry; do
+    [[ $entry == "$package/" || $entry == "$package/"* ]] &&
+        [[ $entry =~ ^[A-Za-z0-9_./-]+$ && /$entry/ != */../* ]] ||
+        fail 'アーカイブに不正なパスがあります'
+done <<<"$entries"
+while IFS= read -r entry; do
+    [[ $entry == [-d]* ]] || fail 'アーカイブに通常ファイル・ディレクトリ以外が含まれています'
+done <<<"$details"
+tar -xzf "$archive" --no-same-owner --no-same-permissions || fail 'アーカイブの展開に失敗しました'
+[[ -f $package/install.sh && -f $package/VERSION && $(<"$package/VERSION") == "$version" ]] ||
+    fail '展開したリリースの install.sh または VERSION が不正です'
+if [[ ! -f $package/REPO || $(<"$package/REPO") != "$repo" ]]; then
+    fail '展開したリリースの REPO が一致しません'
+fi
+WAGA_PREFIX="$prefix" bash "$package/install.sh" || fail 'install.sh による更新に失敗しました'
+printf 'waga のバージョン %s → %s\n' "$previous" "$version"

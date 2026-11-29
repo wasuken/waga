@@ -20,7 +20,9 @@ env_file="$prefix/etc/waga/.env"
 opt="$prefix/opt/waga"
 data="$prefix/var/lib/waga"
 units="$prefix/etc/systemd/system"
-payload=(.env.example VERSION bin/waga config/settings.example.sql install.sh required_env_keys
+sbin="$prefix/usr/local/sbin"
+payload=(.env.example REPO SHA256SUMS.seed VERSION bin/waga config/settings.example.sql config/sources.seed.sql
+         install.sh required_env_keys waga-update
          systemd/fcc-server.service systemd/waga-run.service systemd/waga-run.timer)
 
 check_bundle() (
@@ -76,6 +78,9 @@ check_space() {
 # 前提チェックでは配置先を変更しない。
 [[ -f $env_file && ! -L $env_file && -r $env_file ]] || fail "$env_file がありません、または読み込めません"
 check_bundle "$bundle" || fail '同梱ファイルのチェックサムが一致しません'
+repo=$(<"$bundle/REPO")
+[[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ && ${repo#*/} != . && ${repo#*/} != .. ]] ||
+    fail 'REPO が owner/name 形式ではありません'
 version=$(<"$bundle/VERSION")
 [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'VERSION が vX.Y.Z 形式ではありません'
 while IFS= read -r key || [[ -n $key ]]; do
@@ -88,6 +93,10 @@ done <"$bundle/required_env_keys"
 destination="$opt/releases/$version"
 target="releases/$version"
 previous=''
+timer_exists=0
+if [[ -e $units/waga-run.timer || -L $units/waga-run.timer ]]; then
+    timer_exists=1
+fi
 if [[ -L $opt/current ]]; then
     previous=$(readlink -- "$opt/current")
 elif [[ -e $opt/current ]]; then
@@ -113,10 +122,10 @@ check_space "$prefix/var/lib" "$((db_kib + 16384))"
 if [[ $test_mode != 1 ]]; then
     id -u fcc >/dev/null 2>&1 || useradd --system --user-group --create-home --shell /bin/bash fcc
     id -u waga >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /var/lib/waga --shell /usr/sbin/nologin waga
-    chown fcc: -- "$env_file"
+    if [[ -z $previous ]]; then chown fcc: -- "$env_file"; fi
 fi
-chmod 0600 -- "$env_file"
-install -d -m 0755 -- "$opt/releases" "$units"
+if [[ -z $previous ]]; then chmod 0600 -- "$env_file"; fi
+install -d -m 0755 -- "$opt/releases" "$units" "$sbin"
 install -d -m 0750 -- "$data"
 if [[ $test_mode != 1 ]]; then
     chown waga: -- "$data"
@@ -124,14 +133,15 @@ fi
 
 stage=''
 link_stage=''
-trap 'if [[ -n $stage ]]; then rm -rf -- "$stage"; fi; if [[ -n $link_stage ]]; then rm -rf -- "$link_stage"; fi' EXIT
+update_stage=''
+trap 'if [[ -n $update_stage ]]; then rm -rf -- "$update_stage"; fi; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi; if [[ -n $link_stage ]]; then rm -rf -- "$link_stage"; fi' EXIT
 if [[ ! -d $destination ]]; then
     stage=$(mktemp -d -- "$opt/releases/.stage.XXXXXX")
     chmod 0755 -- "$stage"
     install -d -m 0755 -- "$stage"/{bin,config,systemd}
     for name in "${payload[@]}" SHA256SUMS; do
         mode=0644
-        if [[ $name == bin/waga || $name == install.sh ]]; then mode=0755; fi
+        if [[ $name == bin/waga || $name == install.sh || $name == waga-update ]]; then mode=0755; fi
         install -m "$mode" -- "$bundle/$name" "$stage/$name"
     done
     mv -T -- "$stage" "$destination"
@@ -142,12 +152,17 @@ if [[ $previous != "$target" ]]; then
     ln -s -- "$target" "$link_stage/current"
     mv -Tf -- "$link_stage/current" "$opt/current"
 fi
+update_stage=$(mktemp -d -- "$sbin/.waga-update.XXXXXX")
+install -m 0755 -- "$destination/waga-update" "$update_stage/waga-update"
+mv -Tf -- "$update_stage/waga-update" "$sbin/waga-update"
 for name in waga-run.service waga-run.timer fcc-server.service; do
     install -m 0644 -- "$destination/systemd/$name" "$units/$name"
 done
-if [[ $test_mode != 1 ]]; then
+if [[ $test_mode != 1 || ${WAGA_TEST_SYSTEMCTL:-0} == 1 ]]; then
     systemctl daemon-reload
-    systemctl enable waga-run.timer
+    if [[ $timer_exists == 0 ]]; then
+        systemctl enable waga-run.timer
+    fi
 fi
 
 run_waga() {

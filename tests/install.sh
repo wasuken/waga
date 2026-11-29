@@ -11,17 +11,30 @@ DIST_DIR="$dist" make release VERSION=v0.0.1
 (cd "$dist" && sha256sum --strict -c SHA256SUMS)
 tar -xzf "$dist/waga-v0.0.1.tar.gz" -C "$work"
 release="$work/waga-v0.0.1"
-expected=$'./.env.example\n./SHA256SUMS\n./SHA256SUMS.seed\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./config/sources.seed.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-run.service\n./systemd/waga-run.timer'
+expected=$'./.env.example\n./REPO\n./SHA256SUMS\n./SHA256SUMS.seed\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./config/sources.seed.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-run.service\n./systemd/waga-run.timer\n./waga-update'
 [[ $(cd "$release" && find . -type f -print | LC_ALL=C sort) == "$expected" ]] || fail "同梱ファイル一覧"
-(cd "$release" && sha256sum --strict -c SHA256SUMS.seed)
+(cd "$release" && sha256sum --strict -c SHA256SUMS SHA256SUMS.seed)
 [[ $("$release/bin/waga" version) == "waga v0.0.1" ]] || fail "リリースのバージョン"
 
 # ホストにFCCが導入済みでも、未導入時の分岐を検証する。
 tools="$work/tools"
 mkdir "$tools"
-for tool in bash realpath dirname sort sha256sum readlink cmp du awk stat df chmod install mktemp mv ln rm; do
+for tool in bash curl tar gzip realpath dirname sort sha256sum readlink cmp du awk stat df chmod install mktemp mv ln rm; do
     ln -s "$(command -v "$tool")" "$tools/$tool"
 done
+
+cat >"$tools/systemctl" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"$WAGA_PREFIX/systemctl.log"
+case $* in
+    'daemon-reload') ;;
+    'enable waga-run.timer') printf 'enabled\n' >"$WAGA_PREFIX/timer-state" ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tools/systemctl"
+export WAGA_TEST_SYSTEMCTL=1
 
 install_into() {
     PATH="$tools" WAGA_PREFIX="$1" WAGA_TEST=1 bash "$2/install.sh"
@@ -62,6 +75,11 @@ install_into "$root" "$release" >"$work/output" 2>&1
 grep -Fq '警告: fcc-server' "$work/output" || fail "FCC未導入時の警告"
 current="$root/opt/waga/current"
 [[ $(readlink "$current") == releases/v0.0.1 ]] || fail "初回の current"
+[[ $(<"$root/timer-state") == enabled ]] || fail "初回のタイマー有効化"
+[[ $(stat -c '%a' "$root/usr/local/sbin/waga-update") == 755 ]] || fail "waga-update のモード"
+cmp "$release/waga-update" "$root/usr/local/sbin/waga-update"
+cmp "$release/REPO" "$current/REPO"
+printf 'disabled\n' >"$root/timer-state"
 [[ $("$current/bin/waga" version) == "waga v0.0.1" ]] || fail "配置済みのバージョン"
 for unit in waga-run.service waga-run.timer fcc-server.service; do
     cmp "$release/systemd/$unit" "$root/etc/systemd/system/$unit"
@@ -83,10 +101,12 @@ cmp "$work/original.env" "$root/etc/waga/.env"
 rm -- "$db.bak"
 DIST_DIR="$dist" make release VERSION=v0.0.2
 tar -xzf "$dist/waga-v0.0.2.tar.gz" -C "$work"
-install_into "$root" "$work/waga-v0.0.2" >"$work/output" 2>&1
+bash tests/update.sh "$work" "$tools" "$root" "$dist"
 [[ $(readlink "$current") == releases/v0.0.2 ]] || fail "更新後の current"
 [[ $("$current/bin/waga" version) == "waga v0.0.2" ]] || fail "更新後のバージョン"
 [[ -x "$root/opt/waga/releases/v0.0.1/bin/waga" ]] || fail "旧版がありません"
 [[ -s $db.bak ]] || fail "更新前のDBバックアップがありません"
 cmp "$work/original.env" "$root/etc/waga/.env"
+[[ $(<"$root/timer-state") == disabled ]] || fail "更新後のタイマー無効状態"
+[[ $(grep -cx 'enable waga-run.timer' "$root/systemctl.log") == 1 ]] || fail "タイマーの有効化回数"
 printf 'PASS: リリース検証、前提チェック4件、配置、冪等性、更新とDBバックアップ、FCC未導入時の警告\n'

@@ -56,13 +56,14 @@ func runSource(ctx context.Context, args []string, out, errOut io.Writer, option
 		if len(values) != want {
 			return usage
 		}
-		name = strings.TrimSpace(values[0])
-		if name == "" || strings.ContainsFunc(name, unicode.IsControl) {
-			return errors.New("ソース名に空文字や制御文字は使えません")
+		var err error
+		name, err = validatedSourceName(values[0])
+		if err != nil {
+			return err
 		}
 		if command == "add" {
-			address = strings.TrimSpace(values[1])
-			if err := fetch.ValidateURL(address, options); err != nil {
+			address, err = validatedSourceURL(values[1], options)
+			if err != nil {
 				return err
 			}
 		}
@@ -105,25 +106,43 @@ func runSource(ctx context.Context, args []string, out, errOut io.Writer, option
 	}
 }
 
+func validatedSourceName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" || strings.ContainsFunc(name, unicode.IsControl) {
+		return "", errors.New("ソース名に空文字や制御文字は使えません")
+	}
+	return name, nil
+}
+
+func validatedSourceURL(raw string, options fetch.Options) (string, error) {
+	address := strings.TrimSpace(raw)
+	return address, fetch.ValidateURL(address, options)
+}
+
+func sourceResult(source store.SourceEntry) string {
+	if !source.LastResult.Valid {
+		return "未取得"
+	}
+	status := "失敗"
+	if source.LastResult.Bool {
+		status = "成功"
+	}
+	if source.LastHTTPStatus.Valid && source.LastHTTPStatus.Int64 > 0 {
+		status += fmt.Sprintf(" (HTTP %d)", source.LastHTTPStatus.Int64)
+	}
+	return status
+}
+
 func printSources(out io.Writer, sources []store.SourceEntry) error {
 	if _, err := fmt.Fprintln(out, "名前\tURL\t種別\t有効状態\t最終取得状態"); err != nil {
 		return err
 	}
 	for _, source := range sources {
-		enabled, status := "無効", "未取得"
+		enabled := "無効"
 		if source.Enabled {
 			enabled = "有効"
 		}
-		if source.LastResult.Valid {
-			status = "失敗"
-			if source.LastResult.Bool {
-				status = "成功"
-			}
-			if source.LastHTTPStatus.Valid && source.LastHTTPStatus.Int64 > 0 {
-				status += fmt.Sprintf(" (HTTP %d)", source.LastHTTPStatus.Int64)
-			}
-		}
-		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", source.Name, source.URL, source.Kind, enabled, status); err != nil {
+		if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", source.Name, source.URL, source.Kind, enabled, sourceResult(source)); err != nil {
 			return err
 		}
 	}

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Settings}}設定{{else}}ソース{{end}} | waga</title>
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+<main>
+  {{template "navigation"}}
+  {{if .Notice}}
+    {{if .Success}}<p class="toast success" role="status">{{.Notice}}</p>
+    {{else}}
+      <div class="toast failure">
+        <input type="checkbox" id="dismiss-toast" aria-label="通知を閉じる">
+        <p role="alert">{{.Notice}} <label for="dismiss-toast">閉じる</label></p>
+      </div>
+    {{end}}
+  {{end}}
+  {{if .Settings}}
+    <h1>設定</h1>
+    <p>設定の変更は次回の巡回から反映されます</p>
+    <p>待ち受けアドレスは次回の <code>waga serve</code> 起動時に反映されます。</p>
+    <form method="post" action="/settings">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      {{range .Fields}}
+        <p>
+          <label for="{{.Key}}">{{.Key}}</label>
+          <input id="{{.Key}}" name="{{.Key}}" value="{{.Value}}" aria-describedby="{{.Key}}-hint" {{if eq $.InvalidKey .Key}}aria-invalid="true"{{end}}>
+          <small id="{{.Key}}-hint">{{.Hint}}{{if eq $.InvalidKey .Key}}で入力してください。{{end}}</small>
+        </p>
+      {{end}}
+      <button type="submit">保存</button>
+    </form>
+  {{else}}
+    <h1>ソース</h1>
+    <table>
+      <thead><tr><th>名前</th><th>URL</th><th>種別</th><th>有効状態</th><th>最終取得結果</th><th>操作</th></tr></thead>
+      <tbody>
+        {{range .Sources}}
+          <tr>
+            <td>{{.Name}}</td><td>{{.URL}}</td><td>{{.Kind}}</td>
+            <td>{{if .Enabled}}有効{{else}}無効{{end}}</td><td>{{sourceResult .}}</td>
+            <td>
+              <form method="post" action="/sources/{{.ID}}/{{if .Enabled}}disable{{else}}enable{{end}}">
+                <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+                <button type="submit">{{if .Enabled}}無効にする{{else}}有効にする{{end}}</button>
+              </form>
+            </td>
+          </tr>
+        {{else}}
+          <tr><td colspan="6">登録済みのソースはありません。</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+    <h2>ソースを追加</h2>
+    <form method="post" action="/sources/add">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <p><label>名前 <input name="name" required></label></p>
+      <p><label>URL <input name="url" type="url" required></label></p>
+      <p><label><input name="enabled" type="checkbox" value="true">有効で登録</label></p>
+      <button type="submit">追加</button>
+    </form>
+  {{end}}
+</main>
+</body>
+</html>

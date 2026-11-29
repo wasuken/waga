@@ -9,6 +9,7 @@ import (
 )
 
 type Settings struct {
+	ServeAddr                string
 	AIEndpoint               string
 	AIModel                  string
 	AIMaxTokens              int
@@ -42,6 +43,7 @@ type setting struct {
 
 func definitions(values *Settings) []setting {
 	return []setting{
+		{"serve_addr", `"127.0.0.1:8090"`, &values.ServeAddr, false},
 		{"body_max_chars", "8000", &values.BodyMaxChars, false},             // 未決。
 		{"mermaid_max_lines", "40", &values.MermaidMaxLines, false},         // 未決。
 		{"mermaid_max_chars", "2000", &values.MermaidMaxChars, false},       // 未決。
@@ -72,24 +74,32 @@ func (s setting) valid(value int) bool {
 }
 
 func Load(ctx context.Context, db *sql.DB) (Settings, error) {
-	rows, err := db.QueryContext(ctx, "SELECT key, value FROM settings")
+	saved, err := readSettings(ctx, db)
 	if err != nil {
 		return Settings{}, err
+	}
+	return fromSaved(saved)
+}
+
+func readSettings(ctx context.Context, db *sql.DB) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, "SELECT key, value FROM settings")
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	saved := make(map[string]string)
 	for rows.Next() {
 		var key, value string
 		if err := rows.Scan(&key, &value); err != nil {
-			return Settings{}, err
+			return nil, err
 		}
 		saved[key] = value
 	}
 	if err := rows.Err(); err != nil {
-		return Settings{}, err
+		return nil, err
 	}
 
-	return fromSaved(saved)
+	return saved, nil
 }
 
 func Defaults() (Settings, error) {
@@ -103,25 +113,32 @@ func fromSaved(saved map[string]string) (Settings, error) {
 		if !ok {
 			value = item.value
 		}
-		switch field := item.field.(type) {
-		case *string:
-			if err := json.Unmarshal([]byte(value), field); err != nil {
-				return Settings{}, fmt.Errorf("%s は文字列で指定してください", item.key)
-			}
-		case *int:
-			number, err := strconv.Atoi(value)
-			if err != nil || !item.valid(number) {
-				return Settings{}, fmt.Errorf("%s の整数値が範囲外です", item.key)
-			}
-			*field = number
-		case *bool:
-			if value != "true" && value != "false" {
-				return Settings{}, fmt.Errorf("%s は真偽値で指定してください", item.key)
-			}
-			*field = value == "true"
+		if err := item.parse(value); err != nil {
+			return Settings{}, err
 		}
 	}
 	return values, nil
+}
+
+func (s setting) parse(value string) error {
+	switch field := s.field.(type) {
+	case *string:
+		if err := json.Unmarshal([]byte(value), field); err != nil {
+			return fmt.Errorf("%s は文字列で指定してください", s.key)
+		}
+	case *int:
+		number, err := strconv.Atoi(value)
+		if err != nil || !s.valid(number) {
+			return fmt.Errorf("%s の整数値が範囲外です", s.key)
+		}
+		*field = number
+	case *bool:
+		if value != "true" && value != "false" {
+			return fmt.Errorf("%s は真偽値で指定してください", s.key)
+		}
+		*field = value == "true"
+	}
+	return nil
 }
 
 // Save は設定のスナップショットを1トランザクションで非同期に保存する。
@@ -135,27 +152,33 @@ func Save(ctx context.Context, db *sql.DB, values Settings) <-chan error {
 }
 
 func save(ctx context.Context, db *sql.DB, values Settings) error {
+	fields := make(map[string]string)
+	for _, item := range definitions(&values) {
+		switch field := item.field.(type) {
+		case *string:
+			encoded, _ := json.Marshal(*field)
+			fields[item.key] = string(encoded)
+		case *int:
+			if !item.valid(*field) {
+				return fmt.Errorf("%s の整数値が範囲外です", item.key)
+			}
+			fields[item.key] = strconv.Itoa(*field)
+		case *bool:
+			fields[item.key] = strconv.FormatBool(*field)
+		}
+	}
+	return writeSettings(ctx, db, fields)
+}
+
+func writeSettings(ctx context.Context, db *sql.DB, fields map[string]string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, item := range definitions(&values) {
-		var value string
-		switch field := item.field.(type) {
-		case *string:
-			encoded, _ := json.Marshal(*field)
-			value = string(encoded)
-		case *int:
-			if !item.valid(*field) {
-				return fmt.Errorf("%s の整数値が範囲外です", item.key)
-			}
-			value = strconv.Itoa(*field)
-		case *bool:
-			value = strconv.FormatBool(*field)
-		}
+	for key, value := range fields {
 		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, item.key, value)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 		if err != nil {
 			return err
 		}

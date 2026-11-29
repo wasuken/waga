@@ -6,7 +6,10 @@ import (
 	"errors"
 )
 
+var ErrSourceDuplicate = errors.New("同じ名前またはURLのソースが登録済みです")
+
 type SourceEntry struct {
+	ID              int64
 	Name, URL, Kind string
 	Enabled         bool
 	LastResult      sql.NullBool
@@ -14,7 +17,7 @@ type SourceEntry struct {
 }
 
 func ListSources(ctx context.Context, db *sql.DB) ([]SourceEntry, error) {
-	rows, err := db.QueryContext(ctx, `SELECT s.name, s.url, s.kind, s.enabled,
+	rows, err := db.QueryContext(ctx, `SELECT s.id, s.name, s.url, s.kind, s.enabled,
 		json_extract(t.recent_results, '$[#-1]'), t.last_http_status
 		FROM sources AS s LEFT JOIN source_status AS t ON t.source_id = s.id
 		ORDER BY s.id`)
@@ -25,7 +28,7 @@ func ListSources(ctx context.Context, db *sql.DB) ([]SourceEntry, error) {
 	var sources []SourceEntry
 	for rows.Next() {
 		var s SourceEntry
-		if err := rows.Scan(&s.Name, &s.URL, &s.Kind, &s.Enabled, &s.LastResult, &s.LastHTTPStatus); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.URL, &s.Kind, &s.Enabled, &s.LastResult, &s.LastHTTPStatus); err != nil {
 			return nil, err
 		}
 		sources = append(sources, s)
@@ -43,7 +46,7 @@ func AddSource(ctx context.Context, db *sql.DB, name, address string, enabled bo
 	}
 	n, err := result.RowsAffected()
 	if err == nil && n == 0 {
-		return errors.New("同じ名前またはURLのソースが登録済みです")
+		return ErrSourceDuplicate
 	}
 	return err
 }
@@ -58,6 +61,18 @@ func SetSourceEnabled(ctx context.Context, db *sql.DB, name string, enabled bool
 	n, err := result.RowsAffected()
 	if err == nil && n == 0 {
 		return errors.New("指定した名前のソースが見つからないか、複数あります")
+	}
+	return err
+}
+
+func SetSourceEnabledByID(ctx context.Context, db *sql.DB, id int64, enabled bool) error {
+	result, err := db.ExecContext(ctx, "UPDATE sources SET enabled = ? WHERE id = ?", enabled, id)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
 	}
 	return err
 }

@@ -20,7 +20,7 @@ func TestDefaultsAndSavedSettings(t *testing.T) {
 	}
 	defer db.Close()
 	got, err := Load(ctx, db)
-	if err != nil || got.DailyLimit != 20 || got.PageSize != 20 || got.LogRetentionDays != 30 {
+	if err != nil || got.DailyLimit != 20 || got.PageSize != 20 || got.LogRetentionDays != 30 || got.ServeAddr != "127.0.0.1:8090" {
 		t.Fatalf("既定値 = %+v, err = %v", got, err)
 	}
 	if got.AIEndpoint != "http://127.0.0.1:8082" ||
@@ -31,6 +31,7 @@ func TestDefaultsAndSavedSettings(t *testing.T) {
 	got.AIEndpoint, got.AIModel = "http://[::1]:8082", "test-model"
 	got.AIMaxTokens, got.AITimeoutSec = 4096, 30
 	got.DailyLimit, got.PageSize = 42, 12
+	got.ServeAddr = "127.0.0.1:9090"
 	if err := <-Save(ctx, db, got); err != nil {
 		t.Fatal(err)
 	}

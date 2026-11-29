@@ -44,7 +44,7 @@ func execute(ctx context.Context, args []string, out, errOut io.Writer, client a
 }
 
 func run(ctx context.Context, args []string, out, errOut io.Writer, client ai.Client, options fetch.Options) error {
-	usage := errors.New("使い方: waga version | migrate [-db DB] [-backup] | run [-db DB] | fetchtest [-db DB] URL | source <list|add|enable|disable|seed>")
+	usage := errors.New("使い方: waga version | migrate [-db DB] [-backup] | serve [-db DB] | run [-db DB] | fetchtest [-db DB] URL | source <list|add|enable|disable|seed>")
 	if len(args) == 0 {
 		return usage
 	}
@@ -81,15 +81,18 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, client ai.Cl
 		return errors.Join(err, logger.Close())
 	case "source":
 		return runSource(ctx, args[1:], out, errOut, options)
-	case "run", "fetchtest":
+	case "run", "serve", "fetchtest":
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		flags.SetOutput(errOut)
 		path := flags.String("db", store.DefaultPath, "SQLiteファイル")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
-		if *path == "" || (args[0] == "run" && flags.NArg() != 0) || (args[0] == "fetchtest" && flags.NArg() != 1) {
+		if *path == "" || (args[0] != "fetchtest" && flags.NArg() != 0) || (args[0] == "fetchtest" && flags.NArg() != 1) {
 			return usage
+		}
+		if args[0] == "serve" {
+			return runWeb(ctx, *path, options)
 		}
 		if args[0] == "run" {
 			return runPipeline(ctx, *path, out, client, options)

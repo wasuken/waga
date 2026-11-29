@@ -1,0 +1,29 @@
+.toast {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  max-width: calc(100vw - 4rem);
+  padding: 0.75rem 1rem;
+  background: #fff;
+  color: #222;
+  border: 1px solid currentColor;
+}
+.toast.success {
+  animation: dismiss 3s steps(1, end) forwards;
+}
+@keyframes dismiss {
+  to { visibility: hidden; }
+}
+.toast.failure:has(input:checked) {
+  display: none;
+}
+.toast.failure p {
+  display: inline;
+}
+.toast label {
+  cursor: pointer;
+  text-decoration: underline;
+}
+[aria-invalid="true"] {
+  border: 2px solid #a00;
+}

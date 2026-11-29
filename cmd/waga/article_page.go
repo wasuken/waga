@@ -2,11 +2,12 @@ package main
 
 import (
 	"database/sql"
-	"embed"
+	_ "embed"
 	"errors"
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/owner/waga/internal/config"
@@ -14,41 +15,21 @@ import (
 	"github.com/owner/waga/internal/store"
 )
 
-//go:embed static/*
-var articleAssets embed.FS
-
 // Mermaid が生成する SVG 内のスタイルにだけ緩和が必要なため、描画する詳細画面に適用する。
 const diagramCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
 
-var articlePageTemplate = template.Must(template.New("article").Funcs(template.FuncMap{
-	"articleLink": articleLink,
-}).Parse(siteNavigation + `<!doctype html>
-<html lang="ja">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} | waga</title>
-  <link rel="stylesheet" href="/admin.css">
-  <link rel="stylesheet" href="/static/article.css">
-  {{if .RenderDiagram}}
-    <script src="/static/mermaid.min.js" defer></script>
-    <script src="/static/diagram.js" defer></script>
-  {{end}}
-</head>
-<body>
-<main>
-  {{template "navigation"}}
-  <article>
-    <h1>{{if articleLink .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h1>
-    {{if .Source}}<p>ソース: {{.Source}}</p>{{end}}
-    {{if .Tags}}<p>タグ: {{range $i, $tag := .Tags}}{{if $i}}、{{end}}{{$tag}}{{end}}</p>{{end}}
-    <h2>要約</h2>
-    <p class="article-summary">{{.Summary}}</p>
-    {{if .Diagram}}<h2>図</h2><pre class="mermaid">{{.Diagram}}</pre>{{end}}
-  </article>
-</main>
-</body>
-</html>`))
+//go:embed article_page.html
+var articlePageHTML string
+
+var articlePageTemplate = template.Must(template.New("article").Parse(layoutHTML + articlePageHTML))
+
+func originalArticleHost(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return ""
+	}
+	return parsed.Hostname()
+}
 
 func registerArticlePages(mux *http.ServeMux, db *sql.DB, assets fs.FS) {
 	bundle, err := fs.Stat(assets, "static/mermaid.min.js")
@@ -57,7 +38,7 @@ func registerArticlePages(mux *http.ServeMux, db *sql.DB, assets fs.FS) {
 	mux.HandleFunc("GET /static/{asset}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("asset")
 		switch name {
-		case "article.css":
+		case "app.css", "article.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		case "diagram.js", "mermaid.min.js":
 			if !hasMermaid {
@@ -103,10 +84,12 @@ func articlePage(db *sql.DB, hasMermaid bool) http.HandlerFunc {
 		if render {
 			w.Header().Set("Content-Security-Policy", diagramCSP)
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = articlePageTemplate.Execute(w, struct {
+		article.FetchedAt = article.FetchedAt.In(siteJST)
+		renderPage(w, r, articlePageTemplate, article.Title, struct {
 			store.ArticleDetail
 			RenderDiagram bool
-		}{article, render})
+			OriginalHost  string
+			RelatedMore   int
+		}{article, render, originalArticleHost(article.URL), max(0, len(article.Related)-1)})
 	}
 }

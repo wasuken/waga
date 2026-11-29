@@ -1,0 +1,60 @@
+{{define "page-head"}}
+  <link rel="stylesheet" href="/static/article.css">
+  {{if .RenderDiagram}}
+    <script src="/static/mermaid.min.js" defer></script>
+    <script src="/static/diagram.js" defer></script>
+  {{end}}
+{{end}}
+{{define "page-content"}}
+<div class="article-detail">
+  <a class="article-back" href="/">‹ 一覧へ</a>
+  <article>
+    <header class="article-heading">
+      <p class="article-meta">{{if .Source}}{{.Source}} · {{end}}<time datetime="{{.FetchedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.FetchedAt.Format "2006-01-02 15:04"}} JST</time></p>
+      <h1>{{.Title}}</h1>
+      {{if .Tags}}
+      <ul class="article-tags" aria-label="タグ">
+        {{range .Tags}}<li class="chip chip-tag">{{.}}</li>{{end}}
+      </ul>
+      {{end}}
+    </header>
+    {{if .Pending}}
+    <section class="article-summary-pending">
+      <h2>要約はまだありません</h2>
+      <p>次の実行で要約されます。いま読みたい場合は元記事へ。</p>
+    </section>
+    {{else}}
+    <section class="article-summary-card">
+      <h2>AIによる要約</h2>
+      <p class="article-summary">{{.Summary}}</p>
+    </section>
+    {{end}}
+    {{if .Diagram}}
+    <details class="article-diagram">
+      <summary>処理の流れ(図)</summary>
+      <pre class="mermaid">{{.Diagram}}</pre>
+    </details>
+    {{end}}
+    {{if not .Pending}}
+    <p class="article-summary-note">この要約は元記事の内容を機械的にまとめたものです。正確な内容は元記事で確認してください。</p>
+    {{end}}
+    {{if .OriginalHost}}
+    <a class="button button-secondary article-original" href="{{.URL}}" target="_blank" rel="noopener noreferrer">
+      <span>元記事を開く</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-9 9m7 0v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></svg>
+      <span class="article-original-host">{{.OriginalHost}}</span>
+    </a>
+    {{end}}
+    {{if .Related}}
+    <section class="article-related" aria-label="似た記事">
+      <p>似た記事: {{with index .Related 0}}<a href="/articles/{{.ID}}">{{.Title}}</a>{{end}}{{if .RelatedMore}} ほか{{.RelatedMore}}件{{end}}</p>
+      {{if .RelatedMore}}
+      <ul>
+        {{range slice .Related 1}}<li><a href="/articles/{{.ID}}">{{.Title}}</a></li>{{end}}
+      </ul>
+      {{end}}
+    </section>
+    {{end}}
+  </article>
+</div>
+{{end}}

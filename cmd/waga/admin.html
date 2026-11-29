@@ -1,14 +1,7 @@
-<!doctype html>
-<html lang="ja">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .Settings}}設定{{else}}ソース{{end}} | waga</title>
+{{define "page-head"}}
   <link rel="stylesheet" href="/admin.css">
-</head>
-<body>
-<main>
-  {{template "navigation"}}
+{{end}}
+{{define "page-content"}}
   {{if .Notice}}
     {{if .Success}}<p class="toast success" role="status">{{.Notice}}</p>
     {{else}}
@@ -73,6 +66,4 @@
       <button type="submit">追加</button>
     </form>
   {{end}}
-</main>
-</body>
-</html>
+{{end}}

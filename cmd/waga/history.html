@@ -17,16 +17,7 @@
 {{define "counts"}}
 <ul>{{range .}}<li>{{.Label}} — {{.Count}} 件</li>{{end}}</ul>
 {{end}}
-<!doctype html>
-<html lang="ja">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{.Title}} | waga</title>
-</head>
-<body>
-<main>
-  {{template "navigation"}}
+{{define "page-content"}}
   <h1>{{.Title}}</h1>
   {{if .Stats}}
     <dl><dt>記事数</dt><dd>{{.Stats.Total}} 件</dd><dt>要約保留</dt><dd>{{.Stats.Pending}} 件</dd></dl>
@@ -63,6 +54,4 @@
     {{else}}<p>実行履歴はありません。</p>{{end}}
     {{template "history-pages" .}}
   {{end}}
-</main>
-</body>
-</html>
+{{end}}

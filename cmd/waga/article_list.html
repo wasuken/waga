@@ -1,0 +1,87 @@
+{{define "article-pages"}}
+<nav class="article-pages" aria-label="ページ送り">
+  {{if .Previous}}<a rel="prev" href="{{.Previous}}">前のページ</a>{{end}}
+  <span>{{.Current}} / {{.Last}} ページ</span>
+  {{if .Next}}<a rel="next" href="{{.Next}}">次のページ</a>{{end}}
+</nav>
+{{end}}
+{{define "page-content"}}
+<div class="article-edition">
+  <header class="edition-heading">
+    <h1>今日の記事</h1>
+    <p>{{.Total}}件 · 要約済み {{.Done}} / 待ち {{.Pending}}</p>
+  </header>
+  <form class="filter-form edition-search" method="get" action="/">
+    <label>検索 <input type="search" name="q" value="{{.Filters.Query}}"></label>
+    <label>並び順
+      <select name="sort">
+        <option value="date_desc"{{if or (eq .Filters.Sort "") (eq .Filters.Sort "date_desc")}} selected{{end}}>新しい順</option>
+        <option value="date_asc"{{if eq .Filters.Sort "date_asc"}} selected{{end}}>古い順</option>
+        <option value="source"{{if eq .Filters.Sort "source"}} selected{{end}}>ソース名順</option>
+      </select>
+    </label>
+    {{if or .Sources .Filters.Source}}
+    <label>ソース
+      <select name="source">
+        <option value="">すべて</option>
+        {{$sourceFound := false}}
+        {{range .Sources}}
+        <option value="{{.Name}}"{{if eq .Name $.Filters.Source}} selected{{$sourceFound = true}}{{end}}>{{.Name}}</option>
+        {{end}}
+        {{if and .Filters.Source (not $sourceFound)}}<option value="{{.Filters.Source}}" selected>{{.Filters.Source}}</option>{{end}}
+      </select>
+    </label>
+    {{end}}
+    {{if .Filters.Tag}}<input type="hidden" name="tag" value="{{.Filters.Tag}}">{{end}}
+    {{if .Filters.PendingOnly}}<input type="hidden" name="summary" value="pending">{{end}}
+    <button class="button button-primary" type="submit">適用</button>
+  </form>
+  <nav class="edition-filters" aria-label="記事の絞り込み">
+    <a class="chip chip-filter{{if not .Filters.PendingOnly}} chip-active{{end}}" href="{{.AllURL}}"{{if not .Filters.PendingOnly}} aria-current="true"{{end}}>すべて</a>
+    <a class="chip chip-filter{{if .Filters.PendingOnly}} chip-active{{end}}" href="{{.PendingURL}}"{{if .Filters.PendingOnly}} aria-current="true"{{end}}>要約待ち {{.Pending}}</a>
+    {{if .TagChips}}
+    <div class="edition-tags" role="group" aria-label="タグ">
+      {{range .TagChips}}
+      <a class="chip chip-tag{{if .Active}} chip-active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>
+      {{end}}
+    </div>
+    {{end}}
+    {{if .Clear}}<a class="chip chip-filter" href="{{.Clear}}">絞り込みを解除</a>{{end}}
+  </nav>
+  {{template "article-pages" .}}
+  {{range .Days}}
+  {{$today := .Today}}
+  <section class="edition-day">
+    {{if not .Today}}<h2 class="edition-date"><time datetime="{{.Date}}">{{.Date}}</time></h2>{{end}}
+    {{range .Articles}}
+    <article>
+      <a class="article-card" href="/articles/{{.ID}}">
+        <p class="card-meta">{{if .Source}}{{.Source}} · {{end}}<time datetime="{{(jst .FetchedAt).Format "2006-01-02T15:04:05Z07:00"}}">{{(jst .FetchedAt).Format "15:04"}}</time></p>
+        {{if $today}}<h2 class="card-title">{{.Title}}</h2>{{else}}<h3 class="card-title">{{.Title}}</h3>{{end}}
+        {{if .Pending}}
+        <p class="card-pending">
+          <span class="badge badge-pending"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>要約待ち</span>
+          次の実行で要約されます
+        </p>
+        {{else}}
+        <p class="card-summary">{{.Summary}}</p>
+        {{end}}
+        <div class="card-footer">
+          {{if not .Pending}}
+          <span class="badge badge-done"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>要約済み</span>
+          {{range .Tags}}<span class="chip chip-tag">{{.}}</span>{{end}}
+          {{if .HasDiagram}}<span class="badge badge-diagram"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/><path d="M6.5 9v9H14"/></svg>図あり</span>{{end}}
+          {{end}}
+          <span class="card-action">{{if .Pending}}詳細を見る{{else}}要約を読む{{end}} ›</span>
+        </div>
+      </a>
+    </article>
+    {{end}}
+  </section>
+  {{else}}
+  <p>記事はまだありません</p>
+  {{end}}
+  {{template "article-pages" .}}
+  <p class="edition-note">カードをタップすると詳細に移動します。元記事は詳細画面の『元記事を開く』から。</p>
+</div>
+{{end}}

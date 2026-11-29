@@ -23,7 +23,7 @@ var historyTemplate = template.Must(template.New("history").Funcs(template.FuncM
 	"runTime": func(unix int64) string {
 		return time.Unix(unix, 0).UTC().Format("2006-01-02 15:04:05 MST")
 	},
-}).Parse(siteNavigation + historyHTML))
+}).Parse(layoutHTML + historyHTML))
 
 type historyRoutes struct {
 	db      *sql.DB
@@ -51,11 +51,6 @@ func (p *historyPage) paginate(page, last int) {
 	}
 }
 
-func renderHistory(w http.ResponseWriter, data historyPage) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = historyTemplate.Execute(w, data)
-}
-
 func (h historyRoutes) runs(w http.ResponseWriter, r *http.Request) {
 	page := requestedPage(r.URL.Query().Get("page"))
 	runs, current, last, err := store.ListRuns(r.Context(), h.db, page, runsPerPage)
@@ -65,7 +60,7 @@ func (h historyRoutes) runs(w http.ResponseWriter, r *http.Request) {
 	}
 	data := historyPage{Title: "実行履歴", Runs: runs}
 	data.paginate(current, last)
-	renderHistory(w, data)
+	renderPage(w, r, historyTemplate, data.Title, data)
 }
 
 func (h historyRoutes) run(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +95,7 @@ func (h historyRoutes) run(w http.ResponseWriter, r *http.Request) {
 		LogsTruncated: truncated, LogLimit: logx.RunLogLimit,
 	}
 	data.paginate(page, last)
-	renderHistory(w, data)
+	renderPage(w, r, historyTemplate, data.Title, data)
 }
 
 func (h historyRoutes) stats(w http.ResponseWriter, r *http.Request) {
@@ -109,5 +104,5 @@ func (h historyRoutes) stats(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "統計を読み込めませんでした", http.StatusInternalServerError)
 		return
 	}
-	renderHistory(w, historyPage{Title: "統計", Stats: &stats})
+	renderPage(w, r, historyTemplate, "統計", historyPage{Title: "統計", Stats: &stats})
 }

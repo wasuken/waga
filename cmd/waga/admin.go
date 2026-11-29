@@ -31,7 +31,7 @@ var adminCSS string
 
 var adminTemplate = template.Must(template.New("admin").Funcs(template.FuncMap{
 	"sourceResult": sourceResult,
-}).Parse(siteNavigation + adminHTML))
+}).Parse(layoutHTML + adminHTML))
 
 const siteCSP = "default-src 'self'; script-src 'self'; style-src 'self'"
 
@@ -59,7 +59,7 @@ func siteHandlerWithDiscord(db *sql.DB, path string, options fetch.Options, clie
 	mux.HandleFunc("POST /settings", admin.post)
 	mux.HandleFunc("POST /settings/discord-delete", admin.post)
 	mux.HandleFunc("POST /settings/discord-test", admin.post)
-	registerArticlePages(mux, db, articleAssets)
+	registerArticlePages(mux, db, siteAssets)
 	mux.HandleFunc("POST /sources/add", admin.post)
 	mux.HandleFunc("POST /sources/{id}/enable", admin.post)
 	mux.HandleFunc("POST /sources/{id}/disable", admin.post)
@@ -173,8 +173,11 @@ func (a adminRoutes) show(w http.ResponseWriter, r *http.Request) {
 		adminCookie(w, r, noticeCookie, "", r.URL.Path, -1)
 		data.applyNotice(code)
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = adminTemplate.Execute(w, data)
+	title := "ソース"
+	if data.Settings {
+		title = "設定"
+	}
+	renderPage(w, r, adminTemplate, title, data)
 }
 
 func (p *adminPage) applyNotice(code string) {

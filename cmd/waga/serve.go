@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"fmt"
 	"html/template"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -81,10 +83,11 @@ func webHandler(db *sql.DB) http.Handler {
 
 		query := r.URL.Query()
 		filters := store.ArticleFilters{
-			Query:  limitQueryValue(query.Get("q"), 200),
-			Sort:   limitQueryValue(query.Get("sort"), 32),
-			Tag:    limitQueryValue(query.Get("tag"), 256),
-			Source: limitQueryValue(query.Get("source"), 256),
+			PendingOnly: query.Get("summary") == "pending",
+			Query:       limitQueryValue(query.Get("q"), 200),
+			Sort:        limitQueryValue(query.Get("sort"), 32),
+			Tag:         limitQueryValue(query.Get("tag"), 256),
+			Source:      limitQueryValue(query.Get("source"), 256),
 		}
 		switch filters.Sort {
 		case store.SortDateDesc, store.SortDateAsc, store.SortSource:
@@ -92,30 +95,17 @@ func webHandler(db *sql.DB) http.Handler {
 			filters.Sort = ""
 		}
 		page := requestedPage(query.Get("page"))
-		articles, current, last, err := store.ListRepresentatives(r.Context(), db, page, articlesPerPage, filters)
+		pageData, err := store.ListRepresentatives(r.Context(), db, page, articlesPerPage, filters)
 		if err != nil {
 			http.Error(w, "記事一覧を読み込めませんでした", http.StatusInternalServerError)
 			return
 		}
-		data := struct {
-			Articles              []store.ListedArticle
-			Filters               store.ArticleFilters
-			Current, Last         int
-			Previous, Next, Clear string
-		}{Articles: articles, Filters: filters, Current: current, Last: last}
-		if current > 1 {
-			data.Previous = listingURL(filters, current-1)
+		sources, err := store.ListSources(r.Context(), db)
+		if err != nil {
+			http.Error(w, "ソース一覧を読み込めませんでした", http.StatusInternalServerError)
+			return
 		}
-		if current < last {
-			data.Next = listingURL(filters, current+1)
-		}
-		if filters.Tag != "" || filters.Source != "" {
-			clear := filters
-			clear.Tag, clear.Source = "", ""
-			data.Clear = listingURL(clear, 0)
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = articleListTemplate.Execute(w, data)
+		renderPage(w, r, articleListTemplate, "今日の記事", newArticleListing(pageData, filters, sources, time.Now()))
 	}))
 }
 
@@ -151,83 +141,88 @@ func listingURL(filters store.ArticleFilters, page int) string {
 			query.Set(key, value)
 		}
 	}
+	if filters.PendingOnly {
+		query.Set("summary", "pending")
+	}
 	if page > 0 {
 		query.Set("page", strconv.Itoa(page))
 	}
 	return (&url.URL{Path: "/", RawQuery: query.Encode()}).String()
 }
 
-func articleLink(raw string) bool {
-	parsed, err := url.Parse(raw)
-	return err == nil && parsed.Hostname() != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
-}
-
-const siteNavigation = `{{define "navigation"}}
-<nav aria-label="画面"><a href="/">記事一覧</a> <a href="/sources">ソース</a> <a href="/settings">設定</a> <a href="/runs">履歴</a> <a href="/stats">統計</a></nav>
-{{end}}`
+//go:embed article_list.html
+var articleListHTML string
 
 var articleListTemplate = template.Must(template.New("articles").Funcs(template.FuncMap{
-	"articleLink": articleLink,
-	"tagURL": func(filters store.ArticleFilters, tag string) string {
-		filters.Tag = tag
-		return listingURL(filters, 0)
-	},
-	"sourceURL": func(filters store.ArticleFilters, source string) string {
-		filters.Source = source
-		return listingURL(filters, 0)
-	},
-	"fetchedAt": func(t time.Time) string {
-		return t.UTC().Format("2006-01-02 15:04:05 MST")
-	},
-}).Parse(siteNavigation + `
-{{define "pages"}}
-<nav aria-label="ページ送り">
-  {{if .Previous}}<a rel="prev" href="{{.Previous}}">前のページ</a>{{end}}
-  <span>{{.Current}} / {{.Last}} ページ</span>
-  {{if .Next}}<a rel="next" href="{{.Next}}">次のページ</a>{{end}}
-</nav>
-{{end}}
-<!doctype html>
-<html lang="ja">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>保存した記事 | waga</title>
-</head>
-<body>
-<main>
-  {{template "navigation"}}
-  <h1>保存した記事</h1>
-  <form method="get" action="/">
-    <label>検索 <input type="search" name="q" value="{{.Filters.Query}}"></label>
-    <label>並び順
-      <select name="sort">
-        <option value="date_desc"{{if or (eq .Filters.Sort "") (eq .Filters.Sort "date_desc")}} selected{{end}}>新しい順</option>
-        <option value="date_asc"{{if eq .Filters.Sort "date_asc"}} selected{{end}}>古い順</option>
-        <option value="source"{{if eq .Filters.Sort "source"}} selected{{end}}>ソース名順</option>
-      </select>
-    </label>
-    {{if .Filters.Tag}}<input type="hidden" name="tag" value="{{.Filters.Tag}}">{{end}}
-    {{if .Filters.Source}}<input type="hidden" name="source" value="{{.Filters.Source}}">{{end}}
-    <button type="submit">適用</button>
-  </form>
-  {{if .Clear}}
-  <p>{{if .Filters.Tag}}タグ: {{.Filters.Tag}} {{end}}{{if .Filters.Source}}ソース: {{.Filters.Source}} {{end}}<a href="{{.Clear}}">絞り込みを解除</a></p>
-  {{end}}
-  {{template "pages" .}}
-  {{range .Articles}}
-  <article>
-    <h2>{{if articleLink .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}} <a href="/articles/{{.ID}}">詳細</a></h2>
-    <p>{{if .Source}}<a href="{{sourceURL $.Filters .Source}}">{{.Source}}</a> · {{end}}<time datetime="{{.FetchedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{fetchedAt .FetchedAt}}</time></p>
-    {{if not (articleLink .URL)}}<p>{{.URL}}</p>{{end}}
-    {{if .Summary}}<p>{{.Summary}}</p>{{end}}
-    {{if .Tags}}<p>タグ: {{range $i, $tag := .Tags}}{{if $i}}、{{end}}<a href="{{tagURL $.Filters $tag}}">{{$tag}}</a>{{end}}</p>{{end}}
-  </article>
-  {{else}}
-  <p>該当する記事はありません</p>
-  {{end}}
-  {{template "pages" .}}
-</main>
-</body>
-</html>
-`))
+	"jst": func(t time.Time) time.Time { return t.In(siteJST) },
+}).Parse(layoutHTML + articleListHTML))
+
+type articleDay struct {
+	Date     string
+	Today    bool
+	Articles []store.ListedArticle
+}
+
+type articleFilterChip struct {
+	Label, URL string
+	Active     bool
+}
+
+type articleListing struct {
+	Days                                      []articleDay
+	Filters                                   store.ArticleFilters
+	Sources                                   []store.SourceEntry
+	TagChips                                  []articleFilterChip
+	Current, Last, Total, Done, Pending       int
+	Previous, Next, Clear, AllURL, PendingURL string
+}
+
+func newArticleListing(page store.RepresentativePage, filters store.ArticleFilters, sources []store.SourceEntry, now time.Time) articleListing {
+	view := articleListing{
+		Filters: filters, Sources: sources, Current: page.Current, Last: page.Last,
+		Done: page.Done, Pending: page.Pending,
+	}
+	if filters.PendingOnly {
+		view.Done = 0
+	}
+	view.Total = view.Done + view.Pending
+	if page.Current > 1 {
+		view.Previous = listingURL(filters, page.Current-1)
+	}
+	if page.Current < page.Last {
+		view.Next = listingURL(filters, page.Current+1)
+	}
+	if filters.Tag != "" || filters.Source != "" {
+		clear := filters
+		clear.Tag, clear.Source = "", ""
+		view.Clear = listingURL(clear, 0)
+	}
+	status := filters
+	status.PendingOnly = false
+	view.AllURL = listingURL(status, 0)
+	status.PendingOnly = true
+	view.PendingURL = listingURL(status, 0)
+
+	today := now.In(siteJST).Format(time.DateOnly)
+	var tags []string
+	if filters.Tag != "" {
+		tags = append(tags, filters.Tag)
+	}
+	for _, article := range page.Articles {
+		date := article.FetchedAt.In(siteJST).Format(time.DateOnly)
+		// ソース名順でもSQLの並びを保ち、日付が変わった位置で区切る。
+		if len(view.Days) == 0 || view.Days[len(view.Days)-1].Date != date {
+			view.Days = append(view.Days, articleDay{Date: date, Today: date == today})
+		}
+		day := &view.Days[len(view.Days)-1]
+		day.Articles = append(day.Articles, article)
+		tags = append(tags, article.Tags...)
+	}
+	slices.Sort(tags)
+	for _, tag := range slices.Compact(tags) {
+		filter := filters
+		filter.Tag = tag
+		view.TagChips = append(view.TagChips, articleFilterChip{Label: tag, URL: listingURL(filter, 0), Active: tag == filters.Tag})
+	}
+	return view
+}

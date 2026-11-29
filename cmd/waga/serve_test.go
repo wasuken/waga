@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func TestWebArticlePages(t *testing.T) {
 		}
 		return body
 	}
-	check("/?page=99", 0, "1 / 1 ページ", "該当する記事はありません")
+	check("/?page=99", 0, "1 / 1 ページ", "記事はまだありません")
 	var cluster int64
 	for i := 1; i <= 21; i++ {
 		placement, err := store.SaveArticle(t.Context(), db, store.Article{
@@ -90,7 +91,7 @@ func TestWebArticlePages(t *testing.T) {
 	}, cluster); err != nil {
 		t.Fatal(err)
 	}
-	body := check("/", 20, "記事01", "記事20", `href="/articles/1">詳細</a>`, "巡回元", "保存した要約", "1970-01-01 00:01:39 UTC")
+	body := check("/", 20, "記事01", "記事20", `class="article-card" href="/articles/1"`, "巡回元", "保存した要約", ">09:01</time>")
 	if strings.Contains(body, "重複記事") || strings.Contains(body, "記事21") ||
 		strings.Count(body, `rel="next" href="/?page=2"`) != 2 {
 		t.Fatal(body)
@@ -110,6 +111,11 @@ func TestWebArticlePages(t *testing.T) {
 	}, 0); err != nil {
 		t.Fatal(err)
 	}
+	pending := check("/?summary=pending&page=99", 1, "1 / 1 ページ", "対象外", "1件 · 要約済み 0 / 待ち 1")
+	if strings.Contains(pending, "記事01") || strings.Contains(pending, `rel="next"`) {
+		t.Fatal("要約待ちの絞り込みがページ分割に反映されていません")
+	}
+	check("/", 20, "22件 · 要約済み 21 / 待ち 1")
 	query := url.Values{"q": {"記事 要約"}, "sort": {"date_asc"}, "tag": {"共同タグ"}, "source": {"巡回元"}}
 	firstURL := "/?" + query.Encode()
 	query.Set("page", "2")
@@ -125,8 +131,8 @@ func TestWebArticlePages(t *testing.T) {
 	query.Set("page", "1")
 	previousURL := "/?" + query.Encode()
 	if strings.Count(second, `rel="prev" href="`+previousURL+`"`) != 2 ||
-		!strings.Contains(second, `href="`+firstURL+`">共同タグ</a>`) ||
-		!strings.Contains(second, `href="`+firstURL+`">巡回元</a>`) {
+		!strings.Contains(second, `href="`+firstURL+`" aria-current="true">共同タグ</a>`) ||
+		!strings.Contains(second, `<option value="巡回元" selected>`) {
 		t.Fatal(second)
 	}
 	query.Del("page")
@@ -188,7 +194,7 @@ func TestWebArticleSearch(t *testing.T) {
 				}
 				previous = position
 			}
-			if tc.want == "" && !strings.Contains(body, "該当する記事はありません") {
+			if tc.want == "" && !strings.Contains(body, "記事はまだありません") {
 				t.Fatal(body)
 			}
 			if tc.query.Get("q") == long+"余分" && !strings.Contains(body, `value="`+long+`"`) {
@@ -211,12 +217,12 @@ func TestWebEscapingAndMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := webRequest(t, handler, http.MethodGet, "/", http.StatusOK)
-	for _, value := range []string{"&lt;script&gt;title&lt;/script&gt;", "&lt;script&gt;summary&lt;/script&gt;", "&lt;script&gt;tag&lt;/script&gt;", "javascript:alert(1)"} {
+	for _, value := range []string{"&lt;script&gt;title&lt;/script&gt;", "&lt;script&gt;summary&lt;/script&gt;", "&lt;script&gt;tag&lt;/script&gt;"} {
 		if !strings.Contains(body, value) {
 			t.Fatalf("%q がありません: %s", value, body)
 		}
 	}
-	if strings.Contains(body, "<script>") || strings.Contains(body, `href="javascript:`) || strings.Contains(body, "#ZgotmplZ") || !strings.Contains(body, `<h2>&lt;script&gt;title&lt;/script&gt; <a href="/articles/1">詳細</a></h2>`) {
+	if strings.Contains(body, "<script>") || strings.Contains(body, `href="javascript:`) || strings.Contains(body, "#ZgotmplZ") || !strings.Contains(body, `class="article-card" href="/articles/1"`) {
 		t.Fatal(body)
 	}
 	if body := webRequest(t, handler, http.MethodGet, "/healthz", http.StatusOK); body != "ok" {
@@ -224,6 +230,71 @@ func TestWebEscapingAndMethods(t *testing.T) {
 	}
 	webRequest(t, handler, http.MethodPost, "/", http.StatusMethodNotAllowed)
 	webRequest(t, handler, http.MethodDelete, "/healthz", http.StatusMethodNotAllowed)
+}
+
+func TestWebArticleEdition(t *testing.T) {
+	db, handler := webFixture(t)
+	ctx := t.Context()
+	today := time.Now().In(siteJST)
+	pending, err := store.SaveArticle(ctx, db, store.Article{
+		Title: "保留の記事", SourceID: 1, FetchedAt: today, URL: "http://example.com/pending",
+		Tags: []string{"共通タグ"},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yesterday := today.AddDate(0, 0, -1)
+	done, err := store.SaveArticle(ctx, db, store.Article{
+		Title: "要約のある記事", SourceID: 1, FetchedAt: yesterday, URL: "https://example.com/done",
+		Tags: []string{"共通タグ"},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishSummary(ctx, db, done.ArticleID, "記事の要点", true, "flowchart LR\nA --> B"); err != nil {
+		t.Fatal(err)
+	}
+
+	body := webRequest(t, handler, http.MethodGet, "/", http.StatusOK)
+	for _, pattern := range []string{`(?i)\bhref\s*=\s*["']?https?://`, `(?i)\sstyle\s*=`, `(?i)<script\b`} {
+		if regexp.MustCompile(pattern).MatchString(body) {
+			t.Errorf("一覧に禁止されたマークアップがあります: %s", pattern)
+		}
+	}
+	for _, want := range []string{
+		"<h1>今日の記事</h1>", "2件 · 要約済み 1 / 待ち 1",
+		`<h2 class="edition-date"><time datetime="` + yesterday.Format(time.DateOnly) + `">`,
+		"カードをタップすると詳細に移動します。元記事は詳細画面の『元記事を開く』から。",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("一覧に %q がありません", want)
+		}
+	}
+	for _, card := range []struct {
+		id                         int64
+		badge, label, action, text string
+	}{
+		{pending.ArticleID, "badge-pending", "要約待ち", "詳細を見る", "次の実行で要約されます"},
+		{done.ArticleID, "badge-done", "要約済み", "要約を読む", "記事の要点"},
+	} {
+		_, content, found := strings.Cut(body, fmt.Sprintf(`<a class="article-card" href="/articles/%d">`, card.id))
+		content, _, closed := strings.Cut(content, "</article>")
+		if !found || !closed || strings.Count(content, "href=") != 0 || strings.Count(content, "</a>") != 1 ||
+			!strings.Contains(content, card.badge) || !strings.Contains(content, `</svg>`+card.label) ||
+			!strings.Contains(content, card.action+" ›") || !strings.Contains(content, card.text) {
+			t.Errorf("記事 %d のカードが不正です: %s", card.id, content)
+		}
+		if strings.Contains(content, "</svg>図あり") != (card.id == done.ArticleID) {
+			t.Errorf("記事 %d の図バッジが不正です", card.id)
+		}
+	}
+	filtered := webRequest(t, handler, http.MethodGet, "/?summary=pending&tag="+url.QueryEscape("共通タグ"), http.StatusOK)
+	if strings.Count(filtered, `class="article-card"`) != 1 || strings.Contains(filtered, "要約のある記事") ||
+		!strings.Contains(filtered, "1件 · 要約済み 0 / 待ち 1") ||
+		!strings.Contains(filtered, `aria-current="true">要約待ち 1</a>`) ||
+		!strings.Contains(filtered, `aria-current="true">共通タグ</a>`) {
+		t.Fatal(filtered)
+	}
 }
 
 func TestWebShutdown(t *testing.T) {

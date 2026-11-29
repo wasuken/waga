@@ -40,7 +40,9 @@ root="$work/root"
 mkdir "$root"
 expect_failure_without_changes "$root" "$release" '.env'
 mkdir -p "$root/etc/waga"
-printf 'EXAMPLE_KEY=""\n' >"$root/etc/waga/.env"
+printf 'FCC_TOKEN=""\n' >"$root/etc/waga/.env"
+expect_failure_without_changes "$root" "$release" 'FCC_TOKEN'
+printf 'FCC_TOKEN=test-token\nEXAMPLE_KEY=""\n' >"$root/etc/waga/.env"
 cp "$root/etc/waga/.env" "$work/original.env"
 
 cp -a "$release" "$work/required"
@@ -82,4 +84,4 @@ install_into "$root" "$work/waga-v0.0.2" >"$work/output" 2>&1
 [[ -x "$root/opt/waga/releases/v0.0.1/bin/waga" ]] || fail "旧版がありません"
 [[ -s $db.bak ]] || fail "更新前のDBバックアップがありません"
 cmp "$work/original.env" "$root/etc/waga/.env"
-printf 'PASS: リリース検証、前提チェック3件、配置、冪等性、更新とDBバックアップ、FCC未導入時の警告\n'
+printf 'PASS: リリース検証、前提チェック4件、配置、冪等性、更新とDBバックアップ、FCC未導入時の警告\n'

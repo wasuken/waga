@@ -10,6 +10,9 @@ import (
 
 type Settings struct {
 	AIEndpoint               string
+	AIModel                  string
+	AIMaxTokens              int
+	AITimeoutSec             int
 	RunLockPath              string
 	DailyLimit               int
 	PageSize                 int
@@ -43,7 +46,10 @@ func definitions(values *Settings) []setting {
 		{"mermaid_max_lines", "40", &values.MermaidMaxLines, false},         // 未決。
 		{"mermaid_max_chars", "2000", &values.MermaidMaxChars, false},       // 未決。
 		{"pending_summary_limit", "10", &values.PendingSummaryLimit, false}, // 未決。
-		{"ai_endpoint", `""`, &values.AIEndpoint, false},
+		{"ai_endpoint", `"http://127.0.0.1:8082"`, &values.AIEndpoint, false},
+		{"ai_model", `"anthropic/nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"`, &values.AIModel, false},
+		{"ai_max_tokens", "2048", &values.AIMaxTokens, false},
+		{"ai_timeout_sec", "120", &values.AITimeoutSec, false},
 		{"run_lock_path", `""`, &values.RunLockPath, false},
 		{"daily_limit", "20", &values.DailyLimit, false}, // 未決。暫定値。
 		{"page_size", "20", &values.PageSize, false},

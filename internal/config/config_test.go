@@ -23,6 +23,13 @@ func TestDefaultsAndSavedSettings(t *testing.T) {
 	if err != nil || got.DailyLimit != 20 || got.PageSize != 20 || got.LogRetentionDays != 30 {
 		t.Fatalf("既定値 = %+v, err = %v", got, err)
 	}
+	if got.AIEndpoint != "http://127.0.0.1:8082" ||
+		got.AIModel != "anthropic/nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b" ||
+		got.AIMaxTokens != 2048 || got.AITimeoutSec != 120 {
+		t.Fatalf("AIの既定値 = %+v", got)
+	}
+	got.AIEndpoint, got.AIModel = "http://[::1]:8082", "test-model"
+	got.AIMaxTokens, got.AITimeoutSec = 4096, 30
 	got.DailyLimit, got.PageSize = 42, 12
 	if err := <-Save(ctx, db, got); err != nil {
 		t.Fatal(err)

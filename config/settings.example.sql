@@ -2,3 +2,11 @@
 -- ロックパスを指定しない場合はDBファイルの隣に作られる。
 -- INSERT INTO settings (key, value) VALUES ('run_lock_path', '"/var/lib/waga/waga.lock"')
 -- ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+
+-- FCC の接続設定。既定値を明示する例。ai_endpoint を空文字にすると AI は未設定になる。
+-- INSERT INTO settings (key, value) VALUES
+--     ('ai_endpoint', '"http://127.0.0.1:8082"'),
+--     ('ai_model', '"anthropic/nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b"'),
+--     ('ai_max_tokens', '2048'),
+--     ('ai_timeout_sec', '120')
+-- ON CONFLICT(key) DO UPDATE SET value=excluded.value;

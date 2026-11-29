@@ -2,11 +2,12 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
 
-// CompleteParsed は解析失敗時に限って再試行する。
+// CompleteParsed は解析失敗と再試行可能なAI応答を同じ回数上限で扱う。
 func CompleteParsed[T any](ctx context.Context, client Client, prompt string, retries int, parse func(string) (T, error)) (T, error) {
 	var zero T
 	for attempt := 0; ; attempt++ {
@@ -18,6 +19,9 @@ func CompleteParsed[T any](ctx context.Context, client Client, prompt string, re
 			return zero, canceled
 		}
 		if err != nil {
+			if attempt < retries && (errors.Is(err, ErrEmptyResponse) || errors.Is(err, errFCCServer)) {
+				continue
+			}
 			return zero, fmt.Errorf("AI呼び出し: %w", err)
 		}
 		value, err := parse(response)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/owner/waga/internal/ai"
 	"github.com/owner/waga/internal/config"
@@ -37,11 +38,21 @@ func runPipeline(ctx context.Context, path string, out io.Writer, client ai.Clie
 	if lockPath == "" {
 		lockPath = path + ".lock"
 	}
-	deps := pipeline.Deps{Settings: cfg, LockPath: lockPath, Client: client}
 	if client == nil {
-		_, err := pipeline.Run(ctx, deps)
-		return err
+		token := os.Getenv("FCC_TOKEN")
+		if strings.TrimSpace(token) == "" || strings.TrimSpace(cfg.AIEndpoint) == "" {
+			cfg.AIEndpoint = ""
+			_, err := pipeline.Run(ctx, pipeline.Deps{Settings: cfg, LockPath: lockPath})
+			return err
+		}
+		fcc, err := ai.NewFCC(cfg, token)
+		if err != nil {
+			return err
+		}
+		defer fcc.CloseIdleConnections()
+		client = fcc
 	}
+	deps := pipeline.Deps{Settings: cfg, LockPath: lockPath, Client: client}
 	db, err := store.Open(path)
 	if err != nil {
 		return err

@@ -7,7 +7,7 @@
 - `internal/store/` はSQLiteの初期化とスキーマバージョン管理を担当する。
 - `internal/fetch/` はRSS・Atomの取得、接続先の検査、取得テストを担当する。
 - `internal/urlnorm/` は公開記事URLを比較用に正規化する。
-- `internal/ai/` はコンテキスト付きのAI呼び出しインターフェースを定義する。
+- `internal/ai/` はコンテキスト付きのAI呼び出しインターフェースとFCCクライアントを実装する。
 - `internal/tagger/` は記事のタグ候補をAIに問い合わせ、応答を検証する。
 - `internal/dedup/` は共有タグで候補を絞り、AIで比較して記事の所属クラスタを決める。
 - `internal/article/` は共有HTTP取得を使って公開記事の本文を抽出する。
@@ -46,6 +46,7 @@ flowchart LR
     Fetch --> DB
     Fetch --> Queue
     Tagger["タグ付け"] --> AI["AIクライアントのインターフェース"]
+    AI --> FCC["同じホストのFCC"]
     Dedup["重複判定"] --> AI
     Dedup --> ArticleStore["代表候補の検索と記事・クラスタの保存"]
     ArticleStore --> DB
@@ -65,6 +66,7 @@ flowchart LR
 - 取得ワーカーは設定に従ってHTTPリクエストの全体並列数とホストごとの間隔を制御する。入力URL、リダイレクト先、DNSで解決した接続先を検査する。
 - 登録済みソースの取得結果は `source_status` に記録する。保存前の取得テストは判定と先頭3件のタイトルを返す。取得ごとのログは `logx` に渡す。
 - `urlnorm.Normalize` はURLをローカルで正規化する。`store.MarkSeen` は正規化済みURLを1文で登録し、初回だけ新規と判定する。
+- `waga run` はDB設定と環境変数 `FCC_TOKEN` からFCCクライアントを組み立てる。5xxと空のテキスト応答は、解析失敗と同じ `tag_retries` の上限内で再試行する。
 - タグ付けはタイトルと冒頭をデータとしてプロンプトに含め、候補の実在、別名、重複、件数を検証する。既存タグと別名は `internal/store/` から参照する。
 - 重複判定は共有タグ数と取得時刻で候補クラスタを並べ、代表の保存済み要約と新着の冒頭を比較する。記事・タグの関連・クラスタは一括で保存する。
 - 巡回は取得候補を全ソースで順位付けし、上位K件を順に処理する。既出URLは記事と同じトランザクションで記録する。実行件数は `runs` とrunログに記録する。
@@ -80,6 +82,7 @@ flowchart LR
 ## 外部連携
 
 - 公開RSS・Atomフィードと公開記事ページをHTTPまたはHTTPSで取得する。
+- FCCの `/v1/messages` をループバック経由で呼び出す。配置時は `/etc/waga/.env` に `FCC_TOKEN` が必要。
 
 <!-- arch:deployment-infrastructure | Build and deploy | Outline where the system runs and how changes reach it. -->
 ## ビルドと配置

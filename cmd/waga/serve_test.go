@@ -44,7 +44,7 @@ func webRequest(t *testing.T, handler http.Handler, method, path string, status 
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(method, path, nil))
 	if response.Code != status ||
-		response.Header().Get("Content-Security-Policy") != "default-src 'self'" ||
+		response.Header().Get("Content-Security-Policy") != siteCSP ||
 		response.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("%s %s: %d, %v, %s", method, path, response.Code, response.Header(), response.Body)
 	}
@@ -90,7 +90,7 @@ func TestWebArticlePages(t *testing.T) {
 	}, cluster); err != nil {
 		t.Fatal(err)
 	}
-	body := check("/", 20, "記事01", "記事20", "巡回元", "保存した要約", "1970-01-01 00:01:39 UTC")
+	body := check("/", 20, "記事01", "記事20", `href="/articles/1">詳細</a>`, "巡回元", "保存した要約", "1970-01-01 00:01:39 UTC")
 	if strings.Contains(body, "重複記事") || strings.Contains(body, "記事21") ||
 		strings.Count(body, `rel="next" href="/?page=2"`) != 2 {
 		t.Fatal(body)
@@ -216,7 +216,7 @@ func TestWebEscapingAndMethods(t *testing.T) {
 			t.Fatalf("%q がありません: %s", value, body)
 		}
 	}
-	if strings.Contains(body, "<script>") || strings.Contains(body, `href="javascript:`) || strings.Contains(body, "#ZgotmplZ") || !strings.Contains(body, "<h2>&lt;script&gt;title&lt;/script&gt;</h2>") {
+	if strings.Contains(body, "<script>") || strings.Contains(body, `href="javascript:`) || strings.Contains(body, "#ZgotmplZ") || !strings.Contains(body, `<h2>&lt;script&gt;title&lt;/script&gt; <a href="/articles/1">詳細</a></h2>`) {
 		t.Fatal(body)
 	}
 	if body := webRequest(t, handler, http.MethodGet, "/healthz", http.StatusOK); body != "ok" {

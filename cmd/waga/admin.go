@@ -33,9 +33,11 @@ var adminTemplate = template.Must(template.New("admin").Funcs(template.FuncMap{
 	"sourceResult": sourceResult,
 }).Parse(siteNavigation + adminHTML))
 
+const siteCSP = "default-src 'self'; script-src 'self'; style-src 'self'"
+
 func webSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		w.Header().Set("Content-Security-Policy", siteCSP)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
 	})
@@ -46,6 +48,7 @@ func siteHandler(db *sql.DB, path string, options fetch.Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /sources", admin.show)
 	mux.HandleFunc("GET /settings", admin.show)
+	registerArticlePages(mux, db, articleAssets)
 	mux.HandleFunc("GET /admin.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		fmt.Fprint(w, adminCSS)

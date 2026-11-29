@@ -9,6 +9,7 @@ import (
 )
 
 type ListedArticle struct {
+	ID                          int64
 	URL, Title, Source, Summary string
 	Tags                        []string
 	FetchedAt                   time.Time
@@ -74,7 +75,7 @@ func ListRepresentatives(ctx context.Context, db *sql.DB, page, size int, filter
 			ORDER BY `+order+`
 			LIMIT :size OFFSET (SELECT (current - 1) * :size FROM selected)
 		)
-		SELECT current, last, a.url, a.title, a.source, a.summary, a.fetched_at,
+		SELECT current, last, a.id, a.url, a.title, a.source, a.summary, a.fetched_at,
 			(SELECT json_group_array(name ORDER BY name, t.id)
 			 FROM article_tags AS at JOIN tags AS t ON t.id = at.tag_id
 			 WHERE at.article_id = a.id)
@@ -88,15 +89,16 @@ func ListRepresentatives(ctx context.Context, db *sql.DB, page, size int, filter
 	defer rows.Close()
 	for rows.Next() {
 		var url, title, source, summary sql.NullString
-		var fetchedAt sql.NullInt64
+		var id, fetchedAt sql.NullInt64
 		var tags string
-		if err := rows.Scan(&current, &last, &url, &title, &source, &summary, &fetchedAt, &tags); err != nil {
+		if err := rows.Scan(&current, &last, &id, &url, &title, &source, &summary, &fetchedAt, &tags); err != nil {
 			return nil, 0, 0, err
 		}
 		if !url.Valid {
 			continue
 		}
 		article := ListedArticle{
+			ID:  id.Int64,
 			URL: url.String, Title: title.String, Source: source.String, Summary: summary.String,
 			FetchedAt: time.Unix(fetchedAt.Int64, 0),
 		}
@@ -106,4 +108,30 @@ func ListRepresentatives(ctx context.Context, db *sql.DB, page, size int, filter
 		articles = append(articles, article)
 	}
 	return articles, current, last, rows.Err()
+}
+
+type ArticleDetail struct {
+	URL, Title, Source, Summary, Diagram string
+	Tags                                 []string
+}
+
+func ArticlePage(ctx context.Context, db *sql.DB, id int64) (ArticleDetail, error) {
+	var article ArticleDetail
+	var tags string
+	err := db.QueryRowContext(ctx, `
+		SELECT a.url, a.title, coalesce(s.name, ''), a.summary, a.mermaid,
+			(SELECT json_group_array(t.name ORDER BY t.name, t.id)
+			 FROM article_tags AS at JOIN tags AS t ON t.id = at.tag_id
+			 WHERE at.article_id = a.id)
+		FROM articles AS a
+		LEFT JOIN sources AS s ON s.id = a.source_id
+		WHERE a.id = ?`, id).Scan(
+		&article.URL, &article.Title, &article.Source, &article.Summary, &article.Diagram, &tags)
+	if err != nil {
+		return ArticleDetail{}, err
+	}
+	if err := json.Unmarshal([]byte(tags), &article.Tags); err != nil {
+		return ArticleDetail{}, err
+	}
+	return article, nil
 }

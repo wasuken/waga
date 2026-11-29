@@ -1,0 +1,7 @@
+.article-summary {
+  white-space: pre-wrap;
+}
+
+.mermaid {
+  overflow: auto;
+}

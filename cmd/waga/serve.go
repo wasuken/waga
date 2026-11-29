@@ -217,7 +217,7 @@ var articleListTemplate = template.Must(template.New("articles").Funcs(template.
   {{template "pages" .}}
   {{range .Articles}}
   <article>
-    <h2>{{if articleLink .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}</h2>
+    <h2>{{if articleLink .URL}}<a href="{{.URL}}">{{.Title}}</a>{{else}}{{.Title}}{{end}} <a href="/articles/{{.ID}}">詳細</a></h2>
     <p>{{if .Source}}<a href="{{sourceURL $.Filters .Source}}">{{.Source}}</a> · {{end}}<time datetime="{{.FetchedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{fetchedAt .FetchedAt}}</time></p>
     {{if not (articleLink .URL)}}<p>{{.URL}}</p>{{end}}
     {{if .Summary}}<p>{{.Summary}}</p>{{end}}

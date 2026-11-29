@@ -1,10 +1,10 @@
 <!-- arch:project-structure | Project layout | Map the main directories to their responsibilities. -->
 ## プロジェクト構成
 
-- `cmd/waga/` はCLIの起点で、巡回対象の管理と保存済み記事のWeb表示も行う。
+- `cmd/waga/` はCLIの起点で、巡回対象の管理と保存済み記事のWeb表示も行う。`cmd/waga/static/` の記事詳細用アセットはGoバイナリに埋め込む。
 - `internal/pipeline/` は単発の巡回実行、順位付け、処理件数の記録を担当する。
 - `internal/config/` はSQLite設定の既定値、読み込み、保存を担当する。
-- `internal/store/` はSQLiteの初期化、スキーマバージョン管理、巡回対象の保存、代表記事一覧の取得を担当する。
+- `internal/store/` はSQLiteの初期化、スキーマバージョン管理、巡回対象の保存、代表記事一覧と記事詳細の取得を担当する。
 - `internal/fetch/` はRSS・Atomの取得、接続先の検査、取得テストを担当する。
 - `internal/urlnorm/` は公開記事URLを比較用に正規化する。
 - `internal/ai/` はコンテキスト付きのAI呼び出しインターフェースとFCCクライアントを実装する。
@@ -28,8 +28,11 @@ flowchart LR
     Store --> Backup[("waga.db.bak")]
     Config["設定の読み込みと一括保存"] --> DB
     SourceCLI["waga source"] --> DB
-    Serve["waga serve"] --> ReadViews["記事一覧・管理・履歴・統計の表示"]
+    Serve["waga serve"] --> ReadViews["記事一覧・詳細・管理・履歴・統計の表示"]
     ReadViews -->|読み取り専用| DB
+    ReadViews --> Detail["記事詳細"]
+    Detail -->|図を再検証| Check
+    Detail -->|同一オリジンの JS| Browser["ブラウザで図を描画"]
     Serve --> Admin["ソース・設定の変更"]
     Admin -->|CSRF検証後に書き込み| DB
     Seed["初期ソースのSQL"] --> SourceCLI
@@ -80,6 +83,7 @@ flowchart LR
 - 巡回は取得候補を全ソースで順位付けし、上位K件を順に処理する。既出URLは記事と同じトランザクションで記録する。実行件数は `runs` とrunログに記録する。
 - 代表記事は保存後に本文を取得して要約する。本文は抽出とAI呼び出しに使い、DBには要約と検証済みの図を保存する。巡回の冒頭で要約保留中の代表記事を再処理する。
 - `waga serve` は`serve_addr` で待ち受ける。既定は `127.0.0.1:8090`。`cmd/waga/serve.go` は検索フォームとページ送りを表示し、`internal/store/article_list.go` は代表記事を検索・絞り込み・整列して20件ずつ取得する。既定の並び順は取得日時の降順。`/healthz` は稼働状態を返す。
+- `cmd/waga/article_page.go` は記事の要約と図をHTMLで表示する。図は許可リストで再検証し、描画できる場合は `/static/` から固定版のMermaidと初期化スクリプトを配信する。図を描画できない場合はエスケープ済みのテキストを表示する。
 - `cmd/waga/admin.go` はソースと設定の管理を担当する。GETは読み取り専用のDB接続を使い、POSTはCSRFトークンと送信元ホストを確認してから書き込み接続を開く。ソース追加はCLIと検証・登録処理を共有し、設定フォームは `internal/config/` の既知の設定だけを扱う。
 - `cmd/waga/history.go` は履歴と統計を読み取り専用で表示する。実行ログは `internal/logx/` が実行IDで抽出し、最新1000行を対象にする。日別の保存件数は保存済み記事の取得日時をJSTで集計する。
 - ロガーは `app`、`fetch`、`ai`、`run` を種別ごとに書く。キューが満杯なら破棄数を記録し、終了時は受け付け済みの行を書き切る。
@@ -121,6 +125,7 @@ flowchart LR
 <!-- arch:dev-testing-environment | Development and testing | Name essential development tools and checks and link to setup instructions. -->
 ## 開発とテスト
 
+- `scripts/vendor-mermaid.sh` はnpmの固定版Mermaidを取得し、配布物のSHA256を検証して配置する。
 - `make test` でGoのテストを実行する。`make build` でLinux amd64向けのバイナリを生成する。
 
 <!-- arch:future-considerations | Roadmap and known debt | Record likely architectural changes and unresolved design constraints. -->

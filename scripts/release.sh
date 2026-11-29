@@ -17,13 +17,15 @@ mkdir -p -- "$release"/{bin,config,systemd}
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.version=$version" -o "$release/bin/waga" ./cmd/waga
 install -m 0755 install.sh "$release/install.sh"
 install -m 0644 .env.example required_env_keys "$release/"
-install -m 0644 config/settings.example.sql "$release/config/"
+install -m 0644 config/settings.example.sql config/sources.seed.sql "$release/config/"
 install -m 0644 systemd/{waga-run.service,waga-run.timer,fcc-server.service} "$release/systemd/"
 printf '%s\n' "$version" >"$release/VERSION"
 (
     cd -- "$release"
     sha256sum .env.example VERSION bin/waga config/settings.example.sql install.sh required_env_keys \
         systemd/fcc-server.service systemd/waga-run.service systemd/waga-run.timer >SHA256SUMS
+    # 既存インストーラーは固定のファイル一覧を照合する。
+    sha256sum config/sources.seed.sql >SHA256SUMS.seed
 )
 tar -C "$stage" -czf "$stage/$name.tar.gz" "$name"
 (cd -- "$stage" && sha256sum "$name.tar.gz" >SHA256SUMS)

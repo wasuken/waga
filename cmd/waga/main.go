@@ -44,7 +44,7 @@ func execute(ctx context.Context, args []string, out, errOut io.Writer, client a
 }
 
 func run(ctx context.Context, args []string, out, errOut io.Writer, client ai.Client, options fetch.Options) error {
-	usage := errors.New("使い方: waga version | migrate [-db DB] [-backup] | run [-db DB] | fetchtest [-db DB] URL")
+	usage := errors.New("使い方: waga version | migrate [-db DB] [-backup] | run [-db DB] | fetchtest [-db DB] URL | source <list|add|enable|disable|seed>")
 	if len(args) == 0 {
 		return usage
 	}
@@ -79,6 +79,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer, client ai.Cl
 			logger.App(logx.AppRecord{Level: logx.Info, Event: logx.MigrationFinished})
 		}
 		return errors.Join(err, logger.Close())
+	case "source":
+		return runSource(ctx, args[1:], out, errOut, options)
 	case "run", "fetchtest":
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		flags.SetOutput(errOut)

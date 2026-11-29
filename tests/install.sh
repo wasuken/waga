@@ -11,8 +11,9 @@ DIST_DIR="$dist" make release VERSION=v0.0.1
 (cd "$dist" && sha256sum --strict -c SHA256SUMS)
 tar -xzf "$dist/waga-v0.0.1.tar.gz" -C "$work"
 release="$work/waga-v0.0.1"
-expected=$'./.env.example\n./SHA256SUMS\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-run.service\n./systemd/waga-run.timer'
+expected=$'./.env.example\n./SHA256SUMS\n./SHA256SUMS.seed\n./VERSION\n./bin/waga\n./config/settings.example.sql\n./config/sources.seed.sql\n./install.sh\n./required_env_keys\n./systemd/fcc-server.service\n./systemd/waga-run.service\n./systemd/waga-run.timer'
 [[ $(cd "$release" && find . -type f -print | LC_ALL=C sort) == "$expected" ]] || fail "同梱ファイル一覧"
+(cd "$release" && sha256sum --strict -c SHA256SUMS.seed)
 [[ $("$release/bin/waga" version) == "waga v0.0.1" ]] || fail "リリースのバージョン"
 
 # ホストにFCCが導入済みでも、未導入時の分岐を検証する。
@@ -69,6 +70,10 @@ cmp "$work/original.env" "$root/etc/waga/.env"
 [[ $(stat -c '%a' "$root/etc/waga/.env") == 600 ]] || fail ".env のモード"
 db="$root/var/lib/waga/waga.db"
 [[ -s $db && -s $db.bak ]] || fail "初回のDB・バックアップ"
+"$current/bin/waga" source seed -db "$db"
+"$current/bin/waga" source seed -db "$db"
+[[ $("$current/bin/waga" source list -db "$db" | awk -F '\t' '$4 == "無効" {n++} END {print n+0}') == 5 ]] ||
+    fail "配置済みバイナリでの初期ソース登録"
 
 install_into "$root" "$release" >"$work/output" 2>&1
 [[ $(readlink "$current") == releases/v0.0.1 ]] || fail "再実行後の current"

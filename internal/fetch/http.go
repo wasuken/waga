@@ -64,11 +64,22 @@ func newRequester(settings config.Settings, options Options) *requester {
 	return r
 }
 
-func (r *requester) validate(u *url.URL) error {
+// ValidateURL は接続せずに取得先URLを検査する。名前解決後の検査は接続時に行う。
+func ValidateURL(address string, options Options) error {
+	u, err := url.Parse(address)
+	if err != nil {
+		return errBlocked
+	}
+	return validateURL(u, options.AllowPrivate)
+}
+
+func validateURL(u *url.URL, allowPrivate bool) error {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Opaque != "" {
 		return errBlocked
 	}
-	if ip, err := netip.ParseAddr(hostKey(u.Hostname())); err == nil && !r.allowPrivate && blockedIP(ip) {
+	host := hostKey(u.Hostname())
+	ip, err := netip.ParseAddr(host)
+	if !allowPrivate && (host == "localhost" || strings.HasSuffix(host, ".localhost") || (err == nil && blockedIP(ip))) {
 		return errBlocked
 	}
 	return nil
@@ -150,7 +161,7 @@ func (r *requester) get(ctx context.Context, address string, result *Result) ([]
 		return nil, nil, errBlocked
 	}
 	for redirects := 0; ; redirects++ {
-		if err := r.validate(u); err != nil {
+		if err := validateURL(u, r.allowPrivate); err != nil {
 			return nil, nil, err
 		}
 		body, location, err := r.request(ctx, u, result)

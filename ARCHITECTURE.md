@@ -1,10 +1,10 @@
 <!-- arch:project-structure | Project layout | Map the main directories to their responsibilities. -->
 ## プロジェクト構成
 
-- `cmd/waga/` はCLIの起点。
+- `cmd/waga/` はCLIの起点で、巡回対象の管理も行う。
 - `internal/pipeline/` は単発の巡回実行、順位付け、処理件数の記録を担当する。
 - `internal/config/` はSQLite設定の既定値、読み込み、保存を担当する。
-- `internal/store/` はSQLiteの初期化とスキーマバージョン管理を担当する。
+- `internal/store/` はSQLiteの初期化、スキーマバージョン管理、巡回対象の保存を担当する。
 - `internal/fetch/` はRSS・Atomの取得、接続先の検査、取得テストを担当する。
 - `internal/urlnorm/` は公開記事URLを比較用に正規化する。
 - `internal/ai/` はコンテキスト付きのAI呼び出しインターフェースとFCCクライアントを実装する。
@@ -16,7 +16,7 @@
 - `internal/tagname/` はタグ名と別名の比較規則を定義する。
 - `internal/logx/` は型付きログをキューに受け付け、JST日付別のJSONLに追記する。
 - `scripts/` はリリース生成、`tests/` はインストーラーの検証を担当する。
-- `systemd/` は定期巡回とFCCのユニット、`config/` は設定の雛形を格納する。
+- `systemd/` は定期巡回とFCCのユニット、`config/` は設定の雛形と初期ソースのSQLを格納する。
 
 <!-- arch:high-level-diagram | System map | Show the system overview and connections between major components. -->
 ## システム構成
@@ -27,6 +27,8 @@ flowchart LR
     Store --> DB[("waga.db")]
     Store --> Backup[("waga.db.bak")]
     Config["設定の読み込みと一括保存"] --> DB
+    SourceCLI["waga source"] --> DB
+    Seed["初期ソースのSQL"] --> SourceCLI
     RunCLI["waga run"] --> Pipeline["排他ロック付きの巡回"]
     Pipeline --> Fetch
     Pipeline --> Normalize["URLの正規化と既出確認"]
@@ -64,6 +66,7 @@ flowchart LR
 - `waga migrate` はWALモードのSQLiteを開き、未適用SQLをトランザクションで実行する。適用前の状態はWALを含めて `.bak` に複製する。
 - 設定のキーと既定値は `internal/config/` にまとめ、一括保存はバックグラウンドで1トランザクションとして行う。
 - 取得ワーカーは設定に従ってHTTPリクエストの全体並列数とホストごとの間隔を制御する。入力URL、リダイレクト先、DNSで解決した接続先を検査する。
+- `waga source` は巡回対象の登録・一覧・有効状態の切り替えを行う。初期ソースは `config/sources.seed.sql` から無効で追加し、巡回は有効な行だけを取得する。
 - 登録済みソースの取得結果は `source_status` に記録する。保存前の取得テストは判定と先頭3件のタイトルを返す。取得ごとのログは `logx` に渡す。
 - `urlnorm.Normalize` はURLをローカルで正規化する。`store.MarkSeen` は正規化済みURLを1文で登録し、初回だけ新規と判定する。
 - `waga run` はDB設定と環境変数 `FCC_TOKEN` からFCCクライアントを組み立てる。5xxと空のテキスト応答は、解析失敗と同じ `tag_retries` の上限内で再試行する。
@@ -95,6 +98,8 @@ flowchart LR
     Installer --> Units["巡回タイマーとFCCのsystemdユニット"]
     Installer --> Database["/var/lib/wagaのDBと更新前バックアップ"]
 ```
+
+リリースにはバイナリに埋め込んだ初期ソースのSQLと、確認用の `SHA256SUMS.seed` を同梱する。
 
 配置とFCCの手動セットアップは [README.md](README.md) に記載する。
 

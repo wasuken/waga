@@ -144,6 +144,7 @@ type adminPage struct {
 	Settings      bool
 	CSRF          string
 	Sources       []store.SourceEntry
+	PendingCounts map[int64]int
 	Fields        []config.FormField
 	Notice        string
 	Success       bool
@@ -164,6 +165,9 @@ func (a adminRoutes) show(w http.ResponseWriter, r *http.Request) {
 		data.DiscordStatus = discordStatus(r, a.db)
 	} else {
 		data.Sources, err = store.ListSources(r.Context(), a.db)
+		if err == nil {
+			data.PendingCounts, err = store.SourcePendingCounts(r.Context(), a.db)
+		}
 	}
 	if err != nil {
 		http.Error(w, "管理画面を表示できませんでした", http.StatusInternalServerError)

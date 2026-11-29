@@ -2,9 +2,11 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +134,69 @@ func TestAdminSources(t *testing.T) {
 		if err != nil || len(sources) != 1 || sources[0].Enabled != (action == "enable") {
 			t.Fatalf("%s: %+v, %v", action, sources, err)
 		}
+	}
+}
+
+func TestManagementMarkup(t *testing.T) {
+	db, handler := adminFixture(t)
+	if _, err := db.Exec(`INSERT INTO sources (id, name, url, kind, enabled) VALUES
+		(1, '無効ソース', 'https://example.com/off', 'rss', 0),
+		(2, '有効ソース', 'https://example.com/on', 'rss', 1),
+		(3, '取得エラーのソース', 'https://example.com/error', 'rss', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateSourceStatus(t.Context(), db, 3, false, 503, 10, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, article := range []store.Article{
+		{SourceID: 2, URL: "https://example.com/pending"},
+		{SourceID: 2, URL: "https://example.com/done", Summary: "要約済み"},
+	} {
+		if _, err := store.SaveArticle(t.Context(), db, article, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, err := store.StartRun(t.Context(), db, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inlineStyle := regexp.MustCompile(`(?i)<[a-z][^>]*\sstyle\s*=`)
+	for _, path := range []string{"/sources", "/settings", "/runs", fmt.Sprintf("/runs/%d", run), "/stats"} {
+		t.Run(path, func(t *testing.T) {
+			body := webRequest(t, handler, http.MethodGet, path, http.StatusOK)
+			if inlineStyle.MatchString(body) {
+				t.Error("インライン style 属性があります")
+			}
+			if path != "/sources" {
+				return
+			}
+			for _, column := range []string{"名前", "状態", "最終取得", "未要約", "操作"} {
+				if !strings.Contains(body, `<th scope="col">`+column+"</th>") {
+					t.Errorf("列見出し %q がありません", column)
+				}
+			}
+			for _, row := range []struct {
+				name, state, action, button string
+				pending                     int
+			}{
+				{"無効ソース", "source-state-disabled", "1/enable", "有効にする", 0},
+				{"有効ソース", "source-state-enabled", "2/disable", "無効にする", 1},
+				{"取得エラーのソース", "source-state-error", "3/disable", "無効にする", 0},
+			} {
+				_, markup, found := strings.Cut(body, "<strong>"+row.name+"</strong>")
+				markup, _, closed := strings.Cut(markup, "</tr>")
+				if !found || !closed || !strings.Contains(markup, row.state) ||
+					!strings.Contains(markup, `method="post" action="/sources/`+row.action+`"`) ||
+					!strings.Contains(markup, ">"+row.button+"</button>") ||
+					!strings.Contains(markup, fmt.Sprintf("<td>%d</td>", row.pending)) {
+					t.Errorf("ソース %q の表示または操作が不正です: %s", row.name, markup)
+				}
+			}
+			if !strings.Contains(body, `<tr class="source-disabled">`) {
+				t.Error("無効行のクラスがありません")
+			}
+		})
 	}
 }
 

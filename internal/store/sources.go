@@ -36,6 +36,26 @@ func ListSources(ctx context.Context, db *sql.DB) ([]SourceEntry, error) {
 	return sources, rows.Err()
 }
 
+// SourcePendingCounts は要約待ちの記事をソース別に集計する。
+func SourcePendingCounts(ctx context.Context, db *sql.DB) (map[int64]int, error) {
+	rows, err := db.QueryContext(ctx, `SELECT source_id, count(*) FROM articles
+		WHERE summary_state = 'pending' AND source_id IS NOT NULL GROUP BY source_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := make(map[int64]int)
+	for rows.Next() {
+		var id int64
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, err
+		}
+		counts[id] = count
+	}
+	return counts, rows.Err()
+}
+
 func AddSource(ctx context.Context, db *sql.DB, name, address string, enabled bool) error {
 	// 同名・同URLの確認と書き込みを同じ文で実行する。
 	result, err := db.ExecContext(ctx, `INSERT INTO sources (name, url, kind, enabled)

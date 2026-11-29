@@ -1,5 +1,5 @@
 {{define "history-pages"}}
-<nav aria-label="ページ送り">
+<nav class="management-pages" aria-label="ページ送り">
   {{if .Prev}}<a rel="prev" href="?page={{.Prev}}">前のページ</a>{{end}}
   <span>{{.Page}} / {{.Last}} ページ</span>
   {{if .Next}}<a rel="next" href="?page={{.Next}}">次のページ</a>{{end}}
@@ -12,46 +12,62 @@
 <td>{{if .RateLimited}}あり（レート制限）{{else if .Limited}}あり（上限）{{else}}なし{{end}}</td>
 {{end}}
 {{define "run-headings"}}
-<th>開始</th><th>終了</th><th>取得</th><th>既出</th><th>保存</th><th>失敗</th><th>打ち切り</th>
+<th scope="col">開始</th><th scope="col">終了</th><th scope="col">取得</th><th scope="col">既出</th><th scope="col">保存</th><th scope="col">失敗</th><th scope="col">打ち切り</th>
 {{end}}
 {{define "counts"}}
 <ul>{{range .}}<li>{{.Label}} — {{.Count}} 件</li>{{end}}</ul>
 {{end}}
 {{define "page-content"}}
-  <h1>{{.Title}}</h1>
+<div class="management-page">
+  <header class="management-heading"><h1>{{.Title}}</h1></header>
   {{if .Stats}}
-    <dl><dt>記事数</dt><dd>{{.Stats.Total}} 件</dd><dt>要約保留</dt><dd>{{.Stats.Pending}} 件</dd></dl>
-    <h2>ソース別の記事数</h2>
-    {{if .Stats.Sources}}{{template "counts" .Stats.Sources}}{{else}}<p>登録済みのソースはありません。</p>{{end}}
-    <h2>上位10タグ</h2>
-    {{if .Stats.Tags}}{{template "counts" .Stats.Tags}}{{else}}<p>タグはありません。</p>{{end}}
-    <h2>直近7日の日別保存件数（JST）</h2>
-    {{template "counts" .Stats.Days}}
-    <h2>失敗中のソース</h2>
-    {{if .Stats.Failures}}
-      <ul>{{range .Stats.Failures}}<li>{{.Label}} — {{.Count}} 回連続失敗</li>{{end}}</ul>
-    {{else}}<p>失敗中のソースはありません。</p>{{end}}
+    <dl class="management-metrics"><dt>記事数</dt><dd>{{.Stats.Total}} 件</dd><dt>要約保留</dt><dd>{{.Stats.Pending}} 件</dd></dl>
+    <section class="management-section">
+      <h2>ソース別の記事数</h2>
+      {{if .Stats.Sources}}{{template "counts" .Stats.Sources}}{{else}}<p>登録済みのソースはありません。</p>{{end}}
+    </section>
+    <section class="management-section">
+      <h2>上位10タグ</h2>
+      {{if .Stats.Tags}}{{template "counts" .Stats.Tags}}{{else}}<p>タグはありません。</p>{{end}}
+    </section>
+    <section class="management-section">
+      <h2>直近7日の日別保存件数（JST）</h2>
+      {{template "counts" .Stats.Days}}
+    </section>
+    <section class="management-section">
+      <h2>失敗中のソース</h2>
+      {{if .Stats.Failures}}
+        <ul class="management-failures">{{range .Stats.Failures}}<li>{{.Label}} — {{.Count}} 回連続失敗</li>{{end}}</ul>
+      {{else}}<p>失敗中のソースはありません。</p>{{end}}
+    </section>
   {{else if .Run}}
     <p>実行ID {{.Run.ID}}</p>
-    <table>
-      <thead><tr>{{template "run-headings"}}</tr></thead>
-      <tbody><tr>{{template "run-cells" .Run}}</tr></tbody>
-    </table>
-    <h2>実行ログ</h2>
-    {{if .LogsTruncated}}<p>最新{{.LogLimit}}行を表示対象にしています。</p>{{end}}
-    {{template "history-pages" .}}
-    {{if .Logs}}
-      <ol>{{range .Logs}}<li><span>{{.Kind}}</span><pre>{{.JSON}}</pre></li>{{end}}</ol>
-    {{else}}<p>この実行のログはありません。</p>{{end}}
-    {{template "history-pages" .}}
+    <div class="table-scroll" tabindex="0" role="region" aria-label="実行結果">
+      <table class="management-table run-table">
+        <thead><tr>{{template "run-headings"}}</tr></thead>
+        <tbody><tr{{if .Run.Failed}} class="run-has-failures"{{end}}>{{template "run-cells" .Run}}</tr></tbody>
+      </table>
+    </div>
+    <section class="management-section">
+      <h2>実行ログ</h2>
+      {{if .LogsTruncated}}<p>最新{{.LogLimit}}行を表示対象にしています。</p>{{end}}
+      {{template "history-pages" .}}
+      {{if .Logs}}
+        <ol class="management-logs">{{range .Logs}}<li><span>{{.Kind}}</span><pre>{{.JSON}}</pre></li>{{end}}</ol>
+      {{else}}<p>この実行のログはありません。</p>{{end}}
+      {{template "history-pages" .}}
+    </section>
   {{else}}
     {{template "history-pages" .}}
     {{if .Runs}}
-      <table>
-        <thead><tr><th>実行ID</th>{{template "run-headings"}}</tr></thead>
-        <tbody>{{range .Runs}}<tr><td><a href="/runs/{{.ID}}">{{.ID}}</a></td>{{template "run-cells" .}}</tr>{{end}}</tbody>
-      </table>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="実行結果">
+        <table class="management-table run-table">
+          <thead><tr><th scope="col">実行ID</th>{{template "run-headings"}}</tr></thead>
+          <tbody>{{range .Runs}}<tr{{if .Failed}} class="run-has-failures"{{end}}><td><a href="/runs/{{.ID}}">{{.ID}}</a></td>{{template "run-cells" .}}</tr>{{end}}</tbody>
+        </table>
+      </div>
     {{else}}<p>実行履歴はありません。</p>{{end}}
     {{template "history-pages" .}}
   {{end}}
+</div>
 {{end}}

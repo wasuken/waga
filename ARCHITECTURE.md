@@ -91,7 +91,7 @@ flowchart LR
 - `waga serve` は`serve_addr` で待ち受ける。既定は `127.0.0.1:8090`。`cmd/waga/serve.go` と `cmd/waga/article_list.html` は記事カードを取得日のJST日付で区切り、詳細へ案内する。`internal/store/article_list.go` は代表記事の検索、要約待ちを含む絞り込み、状態別件数の集計、20件ずつの取得を行う。既定の並び順は取得日時の降順。`/healthz` は稼働状態を返す。
 - `cmd/waga/layout.html` と `layout.go` は全HTML画面のヘッダーとパスに応じた現在地を管理する。色・書体・共通部品は `cmd/waga/static/app.css` にまとめ、記事の図と同じ `/static/` から配信する。
 - `cmd/waga/article_page.go` と `cmd/waga/article_page.html` は記事の要約状態と同じクラスタの記事を表示する。図は許可リストで再検証し、描画できる場合は `/static/` から固定版のMermaidと初期化スクリプトを配信し、折りたたみを開いたときに描画する。図を描画できない場合はエスケープ済みのテキストを表示する。
-- `cmd/waga/admin.go` はソースと設定の管理を担当する。GETは読み取り専用のDB接続を使い、POSTはCSRFトークンと送信元ホストを確認してから書き込み接続を開く。ソース追加はCLIと検証・登録処理を共有し、設定フォームは `internal/config/` の既知の設定だけを扱う。
+- `cmd/waga/admin.go` と `cmd/waga/admin.html` はソースと設定の管理を担当する。ソース一覧の未要約件数は `internal/store/sources.go` で集計する。GETは読み取り専用のDB接続を使い、POSTはCSRFトークンと送信元ホストを確認してから書き込み接続を開く。ソース追加はCLIと検証・登録処理を共有し、設定フォームは `internal/config/` の既知の設定だけを扱う。
 - `cmd/waga/digest.go` は直近24時間に保存された代表記事を最大10件取得し、Discordの本文上限に合わせて配信する。保存時刻は記事と同じトランザクションで記録したクラスタ作成時刻を使う。
 - 設定画面はWebhookの保存・削除・テスト送信を扱う。Webhookの秘密値は設定フォームに返さない。`serve_base_url` を設定すると、図がある記事の配信本文から `/articles/{id}` の記事ページを参照できる。
 - `cmd/waga/history.go` は履歴と統計を読み取り専用で表示する。実行ログは `internal/logx/` が実行IDで抽出し、最新1000行を対象にする。日別の保存件数は保存済み記事の取得日時をJSTで集計する。
